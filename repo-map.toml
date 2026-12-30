@@ -1,0 +1,2 @@
+# @repo-map: Include Swift sources and guard scripts in the agent map.
+extensions = [".swift", ".md", ".json", ".rb", ".toml", ".yml", ".sh", ".plist"]

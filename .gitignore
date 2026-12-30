@@ -1,0 +1,15 @@
+CLAUDE.local.md
+.claude/settings.local.json
+.DS_Store
+.build/
+.swiftpm/
+.env*
+*.p12
+*.pem
+*.mobileprovision
+*.xcuserstate
+xcuserdata/
+*.dmg
+*.app/
+*.xcarchive/
+DerivedData/

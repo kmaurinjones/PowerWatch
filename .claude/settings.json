@@ -1,0 +1,21 @@
+{
+  "attribution": {
+    "commit": "",
+    "pr": "",
+    "sessionUrl": false
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "^(Bash|mcp__.*|.*[Gg]it[Hh]ub.*)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "root=$(git rev-parse --show-toplevel) && ruby \"$root/hooks/guard.rb\" agent || exit 2",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

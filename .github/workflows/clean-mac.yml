@@ -1,0 +1,68 @@
+name: Clean Mac install
+on:
+  workflow_dispatch:
+
+permissions: {}
+concurrency: clean-mac-install
+
+jobs:
+  install:
+    if: >-
+      github.repository_id == '1518631294' &&
+      github.event.repository.visibility == 'public' &&
+      github.event.repository.private == false &&
+      github.ref == 'refs/heads/main' &&
+      github.actor_id == '67940001' &&
+      github.triggering_actor == github.repository_owner
+    runs-on: macos-15
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Download the public source ZIP for this commit
+        run: |
+          sw_vers
+          test "$(uname -m)" = arm64
+          swift --version
+          curl --proto '=https' --proto-redir '=https' --fail --location --silent --show-error --retry 2 \
+            "https://github.com/$GITHUB_REPOSITORY/archive/$GITHUB_SHA.zip" -o "$RUNNER_TEMP/source.zip"
+          ditto -x -k "$RUNNER_TEMP/source.zip" .
+          mv "PowerWatch-macOS-$GITHUB_SHA" PowerWatch-macOS-main
+      - name: Build without an Apple account
+        working-directory: PowerWatch-macOS-main
+        run: make app SIGN_IDENTITY=-
+      - name: Test monitoring and publication safeguards offline
+        working-directory: PowerWatch-macOS-main
+        run: |
+          swift test -j 2 --filter MonitoringTests
+          ruby hooks/test.rb
+      - name: Install, launch and verify scheduled recording
+        working-directory: PowerWatch-macOS-main
+        run: |
+          app="$HOME/Applications/PowerWatch.app"
+          db="$HOME/Library/Application Support/PowerWatch.sqlite"
+          test ! -e "$app"
+          test ! -e "$db"
+          ditto .build/PowerWatch.app "$app"
+          codesign --verify --deep --strict "$app"
+          codesign -dv "$app" 2>&1 | grep -Fx 'Signature=adhoc'
+          cmp CHANGELOG.md "$app/Contents/Resources/CHANGELOG.md"
+          "$app/Contents/MacOS/PowerWatch" --login -SUEnableAutomaticChecks NO &
+          pid=$!
+          trap 'kill -TERM "$pid" 2>/dev/null || true' EXIT
+          for attempt in {1..20}; do
+            kill -0 "$pid"
+            if [[ -f "$db" ]] && [[ "$(sqlite3 -readonly "$db" 'select count(*) from samples')" -ge 1 ]]; then
+              break
+            fi
+            sleep 1
+          done
+          first=$(sqlite3 -readonly "$db" 'select count(*) from samples')
+          test "$first" -ge 1
+          sleep 75
+          kill -0 "$pid"
+          test "$(sqlite3 -readonly "$db" 'pragma quick_check')" = ok
+          test "$(sqlite3 -readonly "$db" 'select count(*) from samples')" -gt "$first"
+          test "$(sqlite3 -readonly "$db" 'select max(minute) from display_metrics')" = "$(sqlite3 -readonly "$db" 'select max(minute) from samples')"
+          echo "Verified build, installation, launch, history integrity and a scheduled update on $(sw_vers -productVersion) $(uname -m)." >> "$GITHUB_STEP_SUMMARY"
