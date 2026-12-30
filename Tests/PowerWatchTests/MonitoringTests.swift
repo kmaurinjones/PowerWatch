@@ -488,7 +488,7 @@ final class MonitoringTests: XCTestCase {
         }
         let publicKey = try XCTUnwrap(info["SUPublicEDKey"] as? String)
         XCTAssertEqual(Data(base64Encoded: publicKey)?.count, 32)
-        XCTAssertEqual(info["SUFeedURL"] as? String, "https://github.com/kmaurinjones/PowerWatch-macOS/releases/latest/download/appcast.xml")
+        XCTAssertEqual(info["SUFeedURL"] as? String, "https://github.com/kmaurinjones/PowerWatch/releases/latest/download/appcast.xml")
     }
 
     func testSleepBreaksStreakWithoutResettingCooldown() {

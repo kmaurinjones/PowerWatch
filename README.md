@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/kmaurinjones/PowerWatch-macOS/archive/refs/heads/main.zip"><strong>Download source ZIP</strong></a> &nbsp; · &nbsp;
+  <a href="https://github.com/kmaurinjones/PowerWatch/archive/refs/heads/main.zip"><strong>Download source ZIP</strong></a> &nbsp; · &nbsp;
   <a href="#build-and-install">Install</a> &nbsp; · &nbsp;
   <a href="#read-the-chart">Read the chart</a> &nbsp; · &nbsp;
   <a href="CHANGELOG.md">Changelog</a> &nbsp; · &nbsp;
@@ -28,12 +28,12 @@ PowerWatch lives in the menu bar. It shows how fast your battery is draining, wh
 
 PowerWatch ships as source. Building on your Mac is free. You’ll need an Apple silicon Mac, macOS 14 or later, and Xcode 16 or later with its command line tools. The first build downloads [Sparkle](https://sparkle-project.org/) and verifies the pinned checksum.
 
-1. [Download the source ZIP](https://github.com/kmaurinjones/PowerWatch-macOS/archive/refs/heads/main.zip) and double-click it to extract **PowerWatch-macOS-main**.
+1. [Download the source ZIP](https://github.com/kmaurinjones/PowerWatch/archive/refs/heads/main.zip) and double-click it to extract **PowerWatch-main**.
 2. Open Terminal and run the commands below. If you moved the folder, adjust the first line.
 3. Finder will select **PowerWatch.app**. Drag it into **Applications**, then open it. Click the watt reading in the menu bar to return to the dashboard.
 
 ```sh
-cd ~/Downloads/PowerWatch-macOS-main
+cd ~/Downloads/PowerWatch-main
 make app
 open -R .build/PowerWatch.app
 ```
@@ -146,11 +146,11 @@ Read the [product requirements](docs/PRD.md) and [publishing rules](docs/Publish
 After inspecting the hooks, enable them in each clone and run the offline checks.
 
 ```sh
-git config --local core.hooksPath hooks
+ruby hooks/guard.rb install
 ruby hooks/test.rb
 swift test -j 2 --filter MonitoringTests
 ```
 
 Automatic code reviews stay off. No AI subscription is needed to build the app or run the tests.
 
-[MIT license](LICENSE) · [Report a bug](https://github.com/kmaurinjones/PowerWatch-macOS/issues/new) · [Product requirements](docs/PRD.md)
+[MIT license](LICENSE) · [Report a bug](https://github.com/kmaurinjones/PowerWatch/issues/new) · [Product requirements](docs/PRD.md)
