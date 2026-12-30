@@ -1,7 +1,7 @@
 #!/usr/bin/env ruby
 require_relative "guard"
 
-repo = "kmaurinjones/PowerWatch-macOS"
+repo = "kmaurinjones/PowerWatch"
 owner_id = 67940001
 api = ["gh", "api", "--hostname", "github.com"]
 action, number = ARGV

@@ -4,9 +4,9 @@ The owner accepts native GitHub submissions. For this project's own agents, the 
 
 ## Before writing
 
-1. Inspect the checkout's hook files before trusting them. Run `git config --local core.hooksPath hooks`, `git config --get core.hooksPath` and `ruby hooks/test.rb`. Confirm the configured path is `hooks`. Repeat in each fresh clone.
+1. Inspect the checkout's hook files before trusting them. Run `ruby hooks/guard.rb install`, `git config --get core.hooksPath` and `ruby hooks/test.rb`. Confirm the configured path is `hooks`. Repeat in each fresh clone. The installer also enables a required Git clean filter in this clone. It checks regular files before staging and passes safe bytes through unchanged. If a Git operation stops on a blocked file, remove the private text in your editor and retry.
 2. Check that the host has loaded the repository's PreToolUse hook. Claude settings suppress session attribution and commit and PR footers. Codex project hooks require trust. Use a local handoff if the remote host lacks hooks or appends attribution beyond your control.
-3. Review every outgoing commit and branch. Pre-commit checks the index, commit-msg checks the message, and pre-push scans outgoing Git objects, including earlier versions. Never include private URLs in screenshots, logs, examples or test data. The text guard cannot inspect pixels.
+3. Review every outgoing commit and branch. The agent sees the command text. Git checks the file contents even when the command only names a path. Pre-commit checks the index, commit-msg checks the message, and pre-push scans outgoing Git objects, including earlier versions. Never include private URLs in screenshots, logs, examples or test data. The text guard cannot inspect pixels.
 4. Prepare a UTF-8 JSON object outside the repository. Pass it on standard input to `ruby hooks/publish.rb ACTION [NUMBER]`. Set `POWERWATCH_CHECK_ONLY=1` for an offline check. The publisher sends the validated JSON directly to the fixed repository. Record the response URL and read the destination back. If delivery is uncertain, inspect GitHub before retrying.
 
 | Action | Number | Required text fields |

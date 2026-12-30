@@ -1,6 +1,6 @@
 # PowerWatch product requirements
 
-**Source release 0.4.1 · macOS 14 and later · MIT**
+**Source release 0.4.2 · macOS 14 and later · MIT**
 
 ## Why people need this
 

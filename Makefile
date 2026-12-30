@@ -8,7 +8,7 @@ SIGN_IDENTITY ?= -
 SIGN = codesign --force $(if $(filter-out -,$(SIGN_IDENTITY)),--options runtime) --sign "$(SIGN_IDENTITY)"
 DIST := .build/updates/$(VERSION)
 FEED := $(shell plutil -extract SUFeedURL raw Info.plist)
-DOWNLOAD := https://github.com/kmaurinjones/PowerWatch-macOS/releases/download/v$(VERSION)/
+DOWNLOAD := https://github.com/kmaurinjones/PowerWatch/releases/download/v$(VERSION)/
 LOCAL := http://127.0.0.1:48736/
 NAME := PowerWatch-$(VERSION)
 .PHONY: app dmg updates preview version compile

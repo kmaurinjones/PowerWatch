@@ -8,9 +8,9 @@
     <key>CFBundleExecutable</key><string>PowerWatch</string>
     <key>CFBundleIconFile</key><string>PowerWatch</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>0.4.1</string>
-    <key>CFBundleVersion</key><string>5</string>
-    <key>SUFeedURL</key><string>https://github.com/kmaurinjones/PowerWatch-macOS/releases/latest/download/appcast.xml</string>
+    <key>CFBundleShortVersionString</key><string>0.4.2</string>
+    <key>CFBundleVersion</key><string>6</string>
+    <key>SUFeedURL</key><string>https://github.com/kmaurinjones/PowerWatch/releases/latest/download/appcast.xml</string>
     <key>SUPublicEDKey</key><string>mFoYSQFcvU9OEGwrvLyLvbikvavUP+A+Ij5HtL2tFlM=</string>
     <key>SUEnableAutomaticChecks</key><true/>
     <key>SUAutomaticallyUpdate</key><true/>

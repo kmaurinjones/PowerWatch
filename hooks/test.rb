@@ -1,5 +1,6 @@
 require "open3"
 require "json"
+require "tmpdir"
 
 def expect(success, *command, input:)
   out, err, status = Open3.capture3({"POWERWATCH_CHECK_ONLY"=>"1"}, *command, stdin_data: input)
@@ -41,7 +42,7 @@ fake = <<~'RUBY'
       return ["", ok]
     end
     if args[1..2] == %w[pr ready]
-      raise unless args[3..-1] == %w[4 --repo github.com/kmaurinjones/PowerWatch-macOS]
+      raise unless args[3..-1] == %w[4 --repo github.com/kmaurinjones/PowerWatch]
       return ["", ok]
     end
     return [stdin_data, ok] if stdin_data
@@ -80,5 +81,45 @@ end
   raise unless result.success?
   settings = JSON.parse(out)
   raise unless action == "actions-off" ? settings == {"enabled"=>false} : settings.dig("rules",2,"parameters","required_review_thread_resolution")
+end
+Dir.mktmpdir do |dir|
+  FileUtils.cp_r(%w[hooks .gitattributes], dir)
+  %w[.claude/settings.json .github/womm.yml].each do |path|
+    FileUtils.mkdir_p(File.join(dir, File.dirname(path)))
+    FileUtils.cp(path, File.join(dir, path))
+  end
+  Dir.chdir(dir) do
+    env = ENV.keys.grep(/\AGIT_/).to_h { |key| [key, nil] }
+    env.merge!("GIT_CONFIG_GLOBAL"=>File::NULL, "GIT_CONFIG_NOSYSTEM"=>"1")
+    run = lambda do |*args, blocked: false|
+      out, err, status = Open3.capture3(env, "git", *args)
+      raise "Git #{args.first} guard failed" unless blocked ? (!status.success? && err.include?("Blocked possible AI")) : status.success?
+      raise "Leaked fixture" if err.include?("private-fixture")
+      out
+    end
+    run.call("init", "-q")
+    run.call("config", "user.name", "Fixture")
+    run.call("config", "user.email", "123+example@users.noreply.github.com")
+    file = "notes.md"
+    link = "https://claude" + ".ai/code/private-fixture"
+    File.write(file, link)
+    run.call("add", file, ".claude/settings.json", ".github/womm.yml")
+    run.call("commit", "-qm", "Fixture from before hook setup")
+    run.call("init", "--bare", "-q", "remote.git")
+    run.call("add", ".gitattributes")
+    raise unless system(env, "ruby", "hooks/guard.rb", "install")
+    run.call("push", "./remote.git", "HEAD:refs/heads/main", blocked: true)
+    bytes = "Original bytes\r\n\x00\xFF".b
+    File.binwrite(file, bytes)
+    run.call("commit", "-qm", safe, blocked: true)
+    run.call("add", file)
+    run.call("commit", "-qm", link, blocked: true)
+    run.call("commit", "-qm", safe)
+    [link, "https://chatgpt" + ".com/codex/tasks/private-fixture", "codex" + "://threads/private-fixture"].each do |bad|
+      File.write(file, bad)
+      run.call("add", file, blocked: true)
+      raise unless run.call("show", ":" + file).b == bytes
+    end
+  end
 end
 puts "Offline publication checks passed."

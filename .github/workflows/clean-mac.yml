@@ -28,17 +28,17 @@ jobs:
           curl --proto '=https' --proto-redir '=https' --fail --location --silent --show-error --retry 2 \
             "https://github.com/$GITHUB_REPOSITORY/archive/$GITHUB_SHA.zip" -o "$RUNNER_TEMP/source.zip"
           ditto -x -k "$RUNNER_TEMP/source.zip" .
-          mv "PowerWatch-macOS-$GITHUB_SHA" PowerWatch-macOS-main
+          mv "PowerWatch-$GITHUB_SHA" PowerWatch-main
       - name: Build without an Apple account
-        working-directory: PowerWatch-macOS-main
+        working-directory: PowerWatch-main
         run: make app SIGN_IDENTITY=-
       - name: Test monitoring and publication safeguards offline
-        working-directory: PowerWatch-macOS-main
+        working-directory: PowerWatch-main
         run: |
           swift test -j 2 --filter MonitoringTests
           ruby hooks/test.rb
       - name: Install, launch and verify scheduled recording
-        working-directory: PowerWatch-macOS-main
+        working-directory: PowerWatch-main
         run: |
           app="$HOME/Applications/PowerWatch.app"
           db="$HOME/Library/Application Support/PowerWatch.sqlite"

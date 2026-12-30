@@ -1,7 +1,11 @@
 <!-- @repo-map: User-facing release notes bundled with PowerWatch. -->
 # PowerWatch changelog
 
-PowerWatch follows [Semantic Versioning](https://semver.org/). Dates refer to builds. [Download the source](https://github.com/kmaurinjones/PowerWatch-macOS/archive/refs/heads/main.zip) and follow the [install guide](README.md#build-and-install).
+PowerWatch follows [Semantic Versioning](https://semver.org/). Dates refer to builds. [Download the source](https://github.com/kmaurinjones/PowerWatch/archive/refs/heads/main.zip) and follow the [install guide](README.md#build-and-install).
+
+## 0.4.2 · 2026-12-30
+
+- **Updates** PowerWatch now checks the renamed GitHub repository for signed releases.
 
 ## 0.4.1 · 2026-12-30
 

@@ -38,6 +38,17 @@ if $PROGRAM_NAME == __FILE__
   mode = File.basename($PROGRAM_NAME)
   mode = ARGV.fetch(0) if mode == "guard.rb"
   case mode
+  when "install"
+    abort "Run from the PowerWatch repository root" unless File.realpath(git("rev-parse", "--show-toplevel").strip) == File.dirname(__dir__)
+    git("config", "--local", "core.hooksPath", "hooks")
+    git("config", "--local", "filter.powerwatch.clean", "ruby hooks/guard.rb clean")
+    git("config", "--local", "filter.powerwatch.smudge", "cat")
+    git("config", "--local", "filter.powerwatch.required", "true")
+    abort "Staging filter inactive" unless git("check-attr", "filter", "--", "README.md").strip == "README.md: filter: powerwatch"
+  when "clean"
+    data = STDIN.binmode.read
+    check(data)
+    STDOUT.binmode.write(data)
   when "agent"
     event = JSON.parse(STDIN.read)
     name = event.fetch("tool_name")
