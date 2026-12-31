@@ -187,6 +187,7 @@ class Controls: NSObject {
     }
     @objc func reviewStorage() { monitor.reviewingStorage = true; openWindow(1) }
     @objc func openSettings() { openWindow(1) }
+    @objc func sessions() { openWindow(6) }
     @objc func dashboard() { openWindow(0) }
     @objc func diagnostics() { openWindow(2) }
     @objc func endOverride() { monitor.stopOverride() }
@@ -206,6 +207,8 @@ let statusMenu = NSMenu()
 let menuChart = Chart(frame: NSRect(x: 0, y: 0, width: 304, height: 143))
 let menuBlock = NSMenuItem()
 menuBlock.view = menuChart
+let sessionAction = statusMenu.addItem(withTitle:"Processes…", action:#selector(Controls.sessions), keyEquivalent:"p")
+sessionAction.toolTip = "Inspect idle time, session trees and local learning. PowerWatch never stops your work."
 let storageAction = statusMenu.addItem(withTitle: "Review storage…", action: #selector(Controls.reviewStorage), keyEquivalent: "")
 let reportAction = statusMenu.addItem(withTitle: "View latest report…", action: #selector(Controls.diagnostics), keyEquivalent: "")
 statusMenu.addItem(withTitle: "Open PowerWatch…", action: #selector(Controls.dashboard), keyEquivalent: "o")
@@ -254,6 +257,7 @@ func menu() {
             memoryItems[i].title = "\(p.name)  ·  \(p.mib) MiB resident  ·  PID \(p.pid)"
         }
     }
+    sessionAction.title = monitor.reminder.isEmpty ? "Processes…" : "Review · " + monitor.reminder
     storageAction.isHidden = !monitor.overLimit
     reportAction.isHidden = !monitor.reportReady
     overrideAction.isHidden = !monitor.prefs.overriding(at: Date())
@@ -282,8 +286,8 @@ func render(_ r: Reading, _ now: Date) {
     counts.stringValue = r.sampled ? "\(r.tests) Python test \(r.tests == 1 ? "run" : "runs")    ·    \(r.databases) temp Postgres" : "Process data unavailable"
     leader.stringValue = r.top.first.map { "Most CPU    \($0.name)  ·  \(Int($0.cpu))%" } ?? ""
     memory.stringValue = "Memory pressure    \(r.memory)"
-    item.button?.title = (monitor.reportReady ? "● " : "") + (r.reason == nil ? "" : "⚠︎ ") + r.usage
-    item.button?.toolTip = [cause, counts, leader, memory].map(\.stringValue).joined(separator: "\n") + "\n" + trend.summary
+    item.button?.title = (monitor.reportReady || !monitor.reminder.isEmpty ? "● " : "") + (r.reason == nil ? "" : "⚠︎ ") + r.usage
+    item.button?.toolTip = [cause, counts, leader, memory].map(\.stringValue).joined(separator: "\n") + "\n" + trend.summary + (monitor.reminder.isEmpty ? "" : "\n" + monitor.reminder)
 }
 
 let window = NSWindow(contentViewController: NSHostingController(rootView: Dashboard(model: monitor, updates: updates)))

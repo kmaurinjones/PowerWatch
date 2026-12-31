@@ -3,6 +3,12 @@
 
 PowerWatch follows [Semantic Versioning](https://semver.org/). Dates refer to builds. [Download the source](https://github.com/kmaurinjones/PowerWatch/archive/refs/heads/main.zip) and follow the [install guide](README.md#build-and-install).
 
+## 0.5.0 · 2026-12-30
+
+- **Processes** Inspect quiet time, memory history and child activity. Protect a launch or copy a request for investigation. PowerWatch never closes your work.
+- **Learning** Teach PowerWatch with Keep or Would close. Both count equally. Personalized advice must beat simple rules on separate sessions first.
+- **Reminders** Choose when quiet groups deserve review. The menu bar works without notification permission.
+
 ## 0.4.2 · 2026-12-30
 
 - **Updates** PowerWatch now checks the renamed GitHub repository for signed releases.

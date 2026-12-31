@@ -1,12 +1,22 @@
 # PowerWatch product requirements
 
-**Source release 0.4.2 · macOS 14 and later · MIT**
+**Source release 0.5.0 · macOS 14 and later · MIT**
 
 ## Why people need this
 
 A developer starts a build, plugs into a meeting and notices the battery dropping by a percentage point a minute. Activity Monitor shows several busy database workers. Which ones still belong to a test? Would stopping anything help? A process that looks idle might be waiting on a pull request, a database response or a child worker.
 
-PowerWatch should let someone see the drain, gather evidence and compare the effect of a change without interrupting active work. It must stay useful on a Mac with no developer tools or AI subscription. The project is free, with no analytics, ads, upsell, hosted account or background model usage by default.
+PowerWatch should let someone see the drain, gather evidence and compare the effect of a change without interrupting active work. It must stay useful on a Mac with no developer tools or AI subscription. The project is free, with no analytics, ads, upsell, hosted account or automatic calls to external models by default.
+
+## Process review and local learning
+
+Group processes owned by the current user under the outermost recognized development ancestor. Inspect CPU, memory footprint, observed disk and network transfers, terminal attachment and child activity at the existing sampling cadence. Show other user processes in All. A launch is identified by PID and start time. Store a hash of that pair, numeric tree changes and hourly checkpoints in SQLite. Keep seven days of detail, then aggregate older points hourly within normal retention. Range pruning removes overlapping hours and episodes. Never save arguments, endpoints or private session identifiers.
+
+A quiet parent with busy children is waiting. A changed tree, unknown counters, sleep or interrupted sampling breaks continuity. A zombie already exited. Default to a 30-minute idle threshold, 120 minutes before review and 250 MiB minimum tree footprint. Remind in the menu at a combined 1,024 MiB, halved under memory pressure, up to once every four hours. OS notifications require opt-in. Never close a process. Protection excludes the current launch. Keep excludes this quiet episode. Clipboard investigation and cleanup stay separate.
+
+Count one episode per continuous idle stretch in a recognized development tree. Estimate two-hour return from conditional survival, censoring missing follow-up. Require 50 comparable episodes and sufficient follow-up. Prefer the same family, otherwise pool families. Disappearance never means a user wanted to close the session.
+
+Keep and Would close contribute one editable label per episode. Unsure contributes none. Train regularized logistic regression after 200 episodes and 50 labels, using quiet time, footprint, terminal attachment and child count. Reserve the newest quarter of decisions for evaluation, excluding their launches from training. Rank uncertain examples first during batch review. Show personalized preferences only after 500 episodes and 100 labels, at least 20 test decisions with five per choice, accuracy above both an always-keep and a two-hour rule, and a false positive rate of at most ten percent among Keep decisions. At 2,000 episodes and 300 labels, allow separate family fits with 100 labels and the same validation gates. Roll back to general rules if evidence expires. The collection bar and validation status are independent. Support disabling and resetting learning.
 
 ## Who uses it
 
@@ -104,7 +114,7 @@ Keep source, system or discharge watts, aggregate CPU, pressure, swap, battery p
 
 Patterns shows an hour-by-day heatmap, recent alerts and lifecycle events. Compute a local unplug forecast only on AC with a usable charge estimate and at least three battery sessions containing five similar samples apiece. Match CPU within ten points and exact test and database counts. Estimate minutes from current available Wh and the middle range of per-session mean draws. Hide unsupported predictions.
 
-Do not persist raw process rows, dashboard comparisons, terminal output or provider responses. On a history reset, clear readings, comparison and report. Preserve usage accounting. On an invalid ledger, block analysis and continue local monitoring. Distinguish controller data unavailable, plugged in, a first sample, learning and a missing CLI.
+Do not persist raw process listings, dashboard comparisons, terminal output or provider responses. On a history reset, clear readings, comparison and report. Preserve usage accounting. On an invalid ledger, block analysis and continue local monitoring. Distinguish controller data unavailable, plugged in, a first sample, learning and a missing CLI.
 
 A login launch must remain in the background. A second launch should bring the first instance forward. Keep alerts short and avoid stealing focus. Preserve settings and absolute override expiry across launches. Avoid persistent polling loops between samples. Aim for near-zero idle CPU, no unbounded log growth and less than 150 MiB resident memory in a normal session. Measure extended operation locally before making performance claims.
 

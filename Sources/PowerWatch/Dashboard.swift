@@ -29,16 +29,22 @@ struct Dashboard: View {
                 Picker("Section", selection: $model.tab) {
                     Text("Overview").tag(0)
                     Text("Activity").tag(3)
+                    Text("Processes").tag(6)
                     Text("App usage").tag(5)
                     Text("Patterns").tag(4)
                     Text("Settings").tag(1)
-                    Text("AI diagnostics").tag(2)
-                }.labelsHidden().pickerStyle(.segmented).frame(width: 521)
+                    Text("AI reports").tag(2)
+                }.labelsHidden().pickerStyle(.segmented).frame(width: 598).help("Processes groups development sessions and explains quiet periods. App usage measures PowerWatch itself.")
                 Spacer()
-                if model.reportReady { Button("Report ready") { model.tab = 2 } }
-                else if updates.available != nil { Button("Update ready") { updates.controller.checkForUpdates(nil) }.help("Review the available version before restarting PowerWatch.") }
-                Button("Refresh", systemImage: "arrow.clockwise") { model.refresh() }
-                    .keyboardShortcut("r").help("Update the live readings and rankings now. Only scheduled checks add history or trigger alerts.")
+                if model.tab == 6 {
+                    Button("Preferences", systemImage:"slider.horizontal.3") { pane = "Processes"; model.tab = 1 }
+                        .help("Adjust idle thresholds, reminders and local learning.")
+                } else {
+                    if model.reportReady { Button("Report ready") { model.tab = 2 }.help("Read the completed AI report.") }
+                    else if updates.available != nil { Button("Update ready") { updates.controller.checkForUpdates(nil) }.help("Review the available version before restarting PowerWatch.") }
+                    Button("Refresh", systemImage: "arrow.clockwise") { model.refresh() }.labelStyle(.iconOnly)
+                        .keyboardShortcut("r").help("Update the live readings and rankings now. Only scheduled checks update Processes, add history or trigger alerts.")
+                }
             }
             if !model.overrideText.isEmpty {
                 HStack {
@@ -55,6 +61,7 @@ struct Dashboard: View {
                 }
             }
             switch model.tab {
+            case 6: SessionsView(model:model)
             case 3: activity
             case 5: AppUsageView(model: model)
             case 4: Patterns(model: model)
@@ -68,7 +75,9 @@ struct Dashboard: View {
         }
         .padding(22).frame(width: 796, height: 722)
         .background(Color(nsColor: .windowBackgroundColor))
+        .onChange(of: model.rules) { old,_ in model.saveRules(previous:old) }
         .onChange(of: model.tab) { _, tab in
+            if tab == 6 { model.reminder = ""; model.changed?() }
             if tab == 2 { model.reportReady = false; model.changed?() }
         }
         .sheet(isPresented: $updates.showingNotes) { ReleaseNotes(updates: updates) }
@@ -86,9 +95,9 @@ struct Dashboard: View {
             Button("Cancel", role: .cancel) { retention = nil }
         } message: {
             if confirm == "Clear local history?" {
-                Text("This permanently removes readings, app usage, events, comparisons and the current report. Usage limits stay in effect.")
+                Text("This permanently removes readings, process history, learning feedback, app usage, events, comparisons and the current report. Usage limits stay in effect.")
             } else if let retention {
-                Text("Readings and events older than \(retention) days will be removed permanently. The heatmap and forecast may lose history. Seven-day baselines stay unchanged.")
+                Text("Readings and events older than \(retention) days will be removed permanently. Process history and learning progress may also shrink. Seven-day baselines stay unchanged.")
             } else {
                 Text("The signed-in \(p.provider) CLI will receive the sanitized measurements shown here. This uses your account allowance. Reports are advisory only. Up to \(p.dailyLimit) attempts per rolling 24 hours, including manual reports.")
             }
@@ -203,7 +212,7 @@ struct Dashboard: View {
     var settings: some View {
         VStack(spacing: 6) {
             Picker("Settings", selection: $pane) {
-                ForEach(["General", "On battery", "Plugged in", "Temporary override", "Storage", "Updates"], id: \.self) { Text($0).tag($0) }
+                ForEach(["General", "On battery", "Plugged in", "Temporary override", "Processes", "Storage", "Updates"], id: \.self) { Text($0).tag($0) }
             }.pickerStyle(.segmented).labelsHidden()
                 .help("Choose which PowerWatch preferences to edit. Switching sections leaves your power source and settings unchanged.")
             Form {
@@ -212,6 +221,7 @@ struct Dashboard: View {
                 case "On battery": powerSettings(ac: false)
                 case "Plugged in": powerSettings(ac: true)
                 case "Temporary override": temporarySettings
+                case "Processes": SessionSettings(model:model)
                 case "Updates": UpdateSettings(updates: updates)
                 default: storageSettings
                 }
@@ -497,7 +507,7 @@ private struct PruneSheet: View {
                 Text("Selected   \(impact.count) \(impact.count == 1 ? "reading" : "readings") · \(impact.eventCount) \(impact.eventCount == 1 ? "event" : "events")").bold()
                 Text(impact.description).fixedSize(horizontal:false, vertical:true)
             }
-            Text("SQLite will compact the database. Space saved can vary. Your settings and usage limits stay in place.")
+            Text("This also removes process points, overlapping hourly summaries and idle episodes with their feedback. Learning progress may decrease. Settings and usage limits stay in place.")
                 .foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
             HStack {
                 Spacer()

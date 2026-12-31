@@ -87,6 +87,12 @@ For a long compile, set a higher warning threshold for five hours under **Tempor
 2. Use Activity Monitor or the explained commands under **AI diagnostics → Local checks**. The Copy buttons never run those commands.
 3. After making a change, click **Refresh**. Compare power, CPU, pressure, swap and the largest resident set under similar conditions. **End comparison** discards the baseline.
 
+**Processes** groups development tools with their child processes. Search by name or PID. Expand a tree to compare the parent’s quiet time with its children’s activity. **Protect** excludes the launch from cleanup. **Copy investigation** asks for read-only inspection. PowerWatch never terminates your work.
+
+After 30 quiet minutes, rate a development session **Keep**, **Would close** or **Unsure**. The first two teach a local model equally. Neither closes anything. Review starts at two hours and 250 MiB by default. Adjust this under **Settings → Processes**.
+
+The progress bar measures collected examples. **Learning details** shows how the model did on separate launches. PowerWatch uses general rules until personal recommendations outperform those rules. Returning activity and your preferences are separate estimates.
+
 **Copy cleanup prompt** copies the displayed snapshot and its timestamp. Only Refresh and scheduled checks update the rankings. It includes process names and IDs and asks your assistant to stop only verified stale jobs. Review it before pasting. An agent receiving that prompt can make real changes.
 
 ### What does PowerWatch itself use?
@@ -118,13 +124,13 @@ The update feed requires a published, signed release. Until one is available, us
 
 ## Privacy
 
-PowerWatch keeps readings in `~/Library/Application Support/PowerWatch.sqlite` for 30 days by default. Set retention to 7, 14 or 30 days. Older battery-only history imports on first launch. **Clear history** removes readings, events, comparisons and the current report while preserving usage limits.
+PowerWatch keeps readings in `~/Library/Application Support/PowerWatch.sqlite` for 30 days by default. Set retention to 7, 14 or 30 days. Older battery-only history imports on first launch. **Clear history** removes readings, events, idle episodes, feedback, comparisons and the current report while preserving usage limits.
 
 **Settings → Storage** shows the total database footprint, last measurement and average growth per hour across up to 60 intervals. The total includes temporary SQLite files. The growth rate excludes log churn, pruning and deletions. At 10 MB, PowerWatch offers a review. Choose a different limit or switch reminders off. Preview which charts, baselines and forecasts a date range affects before confirming removal. The size reminder never deletes anything automatically.
 
 Update checks contact GitHub for the signed release feed. GitHub receives normal request metadata such as your IP address and app version. Sparkle system profiling is off. Readings, process information and reports stay out of update requests.
 
-Process arguments are inspected locally to recognize workloads. The database stores measurements, counts, alert and override state, and workload categories. It excludes raw process names, command lines, PIDs, window titles, file paths and AI responses.
+Process arguments are inspected locally to recognize workloads. The database stores measurements, counts, alert and override state, and workload categories. It also keeps hashed launch keys, numeric tree activity and local feedback. Changes and hourly checkpoints stay detailed for seven days, followed by hourly summaries within your retention window. Pruning removes overlapping summaries and learning examples. The database excludes raw process names, command lines, PIDs, window titles, file paths and AI responses.
 
 <details>
 <summary><strong>Optional Claude Code and Codex reports</strong></summary>

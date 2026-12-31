@@ -1,9 +1,16 @@
 import AppKit
+import UserNotifications
 import PowerWatchCore
 
 final class Monitor: ObservableObject {
     let store = UserDefaults.standard
     @Published var reading = Reading()
+    @Published var rules = SessionRules()
+    @Published private(set) var tracker = SessionTracker()
+    @Published private(set) var learning = Learning([])
+    @Published private(set) var reviewedAt: Date?
+    @Published var reminder = ""
+    private var lastReview = Date.distantPast
     @Published var updated = Date()
     @Published var prefs: Preferences
     @Published var tab = 0 { didSet { updateDetail() } }
@@ -65,6 +72,9 @@ final class Monitor: ObservableObject {
         trend = Trend(Reading())
         login = FileManager.default.fileExists(atPath: loginURL.path)
         do {
+            if let data = store.data(forKey:"sessionRules") { rules = try JSONDecoder().decode(SessionRules.self,from:data) }
+            tracker.protected = Set((store.stringArray(forKey:"protectedLaunches") ?? []).compactMap(Int64.init))
+            lastReview = store.object(forKey:"lastReview") as? Date ?? .distantPast
             if let data = store.data(forKey:"growth") { growth = try JSONDecoder().decode(Growth.self, from:data) }
             let file = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
                 .appendingPathComponent("PowerWatch.sqlite")
@@ -79,6 +89,8 @@ final class Monitor: ObservableObject {
             stats = try db.stats(at: minute)
             events = try db.events(since: 0)
             database = db
+            tracker.episodes = try db.episodes()
+            if rules.learning { learning = Learning(tracker.episodes) }
             mark("Launch")
             measure(rebase: true)
         } catch { self.error = "History unavailable. \(error.localizedDescription)" }
@@ -111,13 +123,100 @@ final class Monitor: ObservableObject {
     }
 
     var cleanup: String {
-        reading.prompt(at: updated) + "\n" + trend.summary + "\n" + prefs.extraPrompt
+        let keep = tracker.groups.filter { $0.protected || $0.decision == false || $0.kind == .waiting }
+        let ids = keep.flatMap { $0.members.map { String($0.pid) } }.joined(separator:", ")
+        let leads = tracker.groups.filter(\.candidate).prefix(8).map(\.evidence).joined(separator:"\n")
+        let stamp = reviewedAt?.formatted(date:.numeric,time:.standard) ?? "unavailable"
+        let details = "\nScheduled process check \(stamp). Never close these PIDs or descendants: \(ids.isEmpty ? "none flagged" : ids).\n\(leads)"
+        return reading.prompt(at: updated) + details + "\n" + trend.summary + "\n" + prefs.extraPrompt
     }
 
     var overrideText: String {
         guard let end = prefs.expires, end > Date() else { return "" }
         let mode = !prefs.excluded.isEmpty ? "Hide \(prefs.excluded)" : prefs.pause ? "Alerts paused" : "\(prefs.temporaryWatts) W ceiling"
         return mode + (prefs.untilUnplugged ? " until unplugged" : " until " + end.formatted(date: Calendar.current.isDateInToday(end) ? .omitted : .abbreviated, time: .shortened))
+    }
+
+    func saveRules(previous: SessionRules) {
+        do {
+            store.set(try JSONEncoder().encode(rules), forKey:"sessionRules")
+            if rules.learning != previous.learning || rules.idle != previous.idle {
+                tracker.interrupt()
+                reviewedAt = nil
+                learning = rules.learning ? Learning(tracker.episodes) : Learning([])
+            }
+            if !rules.notifications && previous.notifications {
+                UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers:["session-review"])
+            }
+            reminder = ""
+            changed?()
+        } catch { self.error = error.localizedDescription }
+    }
+
+    func setNotifications(_ enabled: Bool) {
+        guard enabled else { rules.notifications = false; return }
+        UNUserNotificationCenter.current().requestAuthorization(options:[.alert]) { allowed, failure in
+            DispatchQueue.main.async {
+                self.rules.notifications = allowed
+                if !allowed { self.error = failure?.localizedDescription ?? "Allow PowerWatch notifications in macOS System Settings. Menu reminders still work." }
+            }
+        }
+    }
+
+    func feedback(_ group: Session, _ close: Bool?) {
+        guard let database, rules.learning else { return }
+        var next = tracker
+        guard let episode = next.label(group.id,close:close,minute:Int(Date().timeIntervalSince1970/60)) else { return }
+        do {
+            try database.save(episode)
+            tracker = next
+            learning = Learning(next.episodes)
+            reminder = ""
+            changed?()
+        } catch { self.error = "Could not save feedback. \(error.localizedDescription)" }
+    }
+
+    func protect(_ group: Session) {
+        tracker.protect(group)
+        store.set(tracker.protected.map(String.init),forKey:"protectedLaunches")
+        reminder = ""
+        changed?()
+    }
+
+    func resetLearning() {
+        do {
+            try database?.resetLearning()
+            tracker.episodes = []
+            tracker.interrupt()
+            reviewedAt = nil
+            learning = Learning([])
+            reminder = ""
+            changed?()
+        } catch { self.error = "Could not clear learning. \(error.localizedDescription)" }
+    }
+
+    func points(_ token: Int64, since minute: Int) throws -> [HistoryStore.Point] {
+        guard let database else { throw CocoaError(.fileReadUnknown) }
+        return try database.points(token,since:minute)
+    }
+
+    private func reviewSessions(at now: Date, reading: Reading) {
+        guard let total = tracker.reminderTotal(rules:rules,pressure:reading.pressure,paused:reading.paused) else {
+            reminder = ""
+            return
+        }
+        guard now.timeIntervalSince(lastReview) >= Double(rules.repeatHours * 3600) else { return }
+        reminder = "\(total) MiB in quiet groups. Review before closing anything."
+        lastReview = now
+        store.set(now,forKey:"lastReview")
+        if rules.notifications {
+            let notice = UNMutableNotificationContent()
+            notice.title = "Review quiet processes"
+            notice.body = reminder
+            UNUserNotificationCenter.current().add(UNNotificationRequest(identifier:"session-review",content:notice,trigger:nil)) { failure in
+                if let failure { DispatchQueue.main.async { self.error = failure.localizedDescription } }
+            }
+        }
     }
 
     func save() {
@@ -135,6 +234,9 @@ final class Monitor: ObservableObject {
             sleeping = name == "Sleep"
             lastCounters = nil
             alerts.breakSequence()
+            tracker.interrupt()
+            reviewedAt = nil
+            reminder = ""
         }
         guard let database else { return }
         let minute = Int(Date().timeIntervalSince1970 / 60)
@@ -162,6 +264,11 @@ final class Monitor: ObservableObject {
         do { try database.prune(minutes) }
         catch { self.error = "History was not removed. \(error.localizedDescription)"; return }
         lastCutoff = nil
+        tracker.interrupt()
+        reviewedAt = nil
+        reminder = ""
+        tracker.episodes.removeAll { $0.begin <= minutes.upperBound && max($0.end,$0.labelMinute) >= minutes.lowerBound }
+        learning = rules.learning ? Learning(tracker.episodes) : Learning([])
         events.removeAll { minutes.contains($0.0) }
         if range == nil {
             growth = Growth()
@@ -203,6 +310,11 @@ final class Monitor: ObservableObject {
         if recalculate {
             do {
                 try database?.trim(before: cutoff)
+                if let first = tracker.episodes.first, first.begin < cutoff {
+                    if tracker.groups.contains(where: { ($0.episode ?? Int.max) < cutoff }) { tracker.interrupt() }
+                    tracker.episodes.removeAll { $0.begin < cutoff }
+                    if rules.learning { learning = Learning(tracker.episodes) }
+                }
                 let trimmed = oldest.map { $0 < cutoff } == true || events.last.map { $0.0 < cutoff } == true
                 events.removeAll { $0.0 < cutoff }
                 if trimmed, let database { growth.afterRetention(used: try database.footprint().used) }
@@ -223,11 +335,25 @@ final class Monitor: ObservableObject {
         let row = Sample(r, minute: minute, excluded: excluded, alert: alert, interval: prefs.interval)
         do {
             if let database {
-                (display, stats) = try database.publish(row, record: scheduled, budget: r.fullWh.map { $0 / Double(r.hours) })
+                var next = tracker
+                let initial = requested && reviewedAt == nil
+                if scheduled || initial {
+                    next.observe(r.tasks,minute:minute,interval:prefs.interval,rules:rules,record:scheduled)
+                }
+                (display, stats) = try database.publish(row, record: scheduled, budget: r.fullWh.map { $0 / Double(r.hours) },tracker:next)
+                if scheduled || initial {
+                    if rules.learning && next.episodes.count != tracker.episodes.count { learning = Learning(next.episodes) }
+                    tracker = next
+                    reviewedAt = now
+                    if scheduled { reviewSessions(at:now,reading:r) }
+                }
                 if scheduled || recalculate { updateDetail() }
             }
         } catch {
             display = []
+            tracker.interrupt()
+            reviewedAt = nil
+            reminder = ""
             self.error = "Cannot update power history. \(error.localizedDescription)"
         }
         if let current = display.last {
