@@ -104,8 +104,8 @@ By default, feedback unlocks after 30 quiet minutes. A group qualifies for revie
 
 Both models run on your Mac. No AI account is required.
 
-- **Will work resume?** Survival analysis looks at groups that stayed quiet this long and estimates how often they became active again within two hours.
-- **Would you keep it?** Logistic regression learns from **Keep** and **Would close**, weighing quiet time, memory, terminal attachment and child count. Both answers count equally. Choose **Unsure** to skip.
+- **How likely is this process to become active again?** Survival analysis looks at other groups that stayed quiet this long. How many got busy again in the next two hours?
+- **Would you normally want to close it?** Think of logistic regression as a scorecard. Your **Keep** and **Would close** answers teach it how much weight to give quiet time, memory, an attached terminal and child processes.
 
 <table>
   <tr>
@@ -120,7 +120,7 @@ Both models run on your Mac. No AI account is required.
 
 These screenshots show **Learning details** before the first rating. The bar tracks examples collected. Personalized advice appears only after the model beats simple rules on separate launches and passes a false-alarm check.
 
-[Read the full learning guide](docs/Learning.md) for a worked example, the exact checks and links to the Swift code.
+[Read the full learning guide](docs/Learning.md) for the 100-session example, a sample scorecard and the checks behind personalized advice.
 
 ## What does PowerWatch itself use?
 

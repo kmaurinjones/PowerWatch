@@ -1,37 +1,55 @@
 # How PowerWatch learns
 
-**A quiet process can still matter.** Imagine a local server you leave running between builds. It may do nothing for two hours and then handle your next test. Another server with the same quiet time might belong to a project you finished yesterday.
+PowerWatch uses two small models to answer two different questions. One watches what your processes do. The other learns what you prefer.
 
-PowerWatch uses two small statistical models on your Mac. A model is a calculation that uses previous examples to estimate something you can't see directly. Here, those calculations answer different questions.
+## 1. How likely is this process to become active again?
 
-| What you see | What it estimates | What teaches it |
-| --- | --- | --- |
-| History | Will activity resume in the next two hours? | Previously observed quiet periods |
-| Personalized | Would you usually keep a session like this? | Your **Keep** and **Would close** answers |
+Imagine 100 Claude sessions that have each been quiet for 30 minutes. You want to know how many will get busy again in the **next two hours**.
 
-You can use PowerWatch from the first check. General rules flag groups for inspection after a long quiet period and a large memory footprint. **Neither model can tell you a session is safe to close.** PowerWatch never stops a monitored process.
+| Time from now | Started working again during this interval | Still quiet |
+| --- | ---: | ---: |
+| 30 minutes | 60 | 40 |
+| 1 hour | 20 more | 20 |
+| 2 hours | 10 more | 10 |
 
-## Will it become active again?
+In this example, 90 of 100 sessions resumed work. For a similar session that’s been quiet for 30 minutes, that gives a **90% chance of returning within two hours**. If yours has already been quiet for four hours, PowerWatch looks at sessions that stayed quiet that long.
 
-PowerWatch follows a development tool and its child processes as a group. A quiet parent with a busy child is still waiting on work. An *episode* is one continuous stretch of quiet that crosses your idle threshold. Five hours of quiet counts once, even if the app checked 300 times.
+What if you close your laptop halfway through? PowerWatch still knows what happened before sleep. It uses that part of the observation and leaves the rest unknown. That’s the useful trick behind **Kaplan–Meier survival analysis**. Here, “survival” simply means staying quiet.
 
-Suppose a session has been quiet for an hour. PowerWatch looks for other launches that were still quiet after an hour. Of 100 such episodes, imagine 20 resumed in the next two hours and 80 remained quiet throughout. With complete follow-up, the estimate would be 20 in 100.
+PowerWatch follows a development tool and its child processes together. A busy child can mean the group is still working even when the parent looks idle. One continuous stretch of quiet counts as one *episode*, even if PowerWatch checked it 300 times.
 
-What if the laptop fell asleep halfway through? PowerWatch knows what happened before sleep. It has no evidence about the rest. **Kaplan–Meier survival analysis** lets each episode contribute while it is observed. At each return time, the calculation updates the fraction still quiet using only episodes still being followed. A lost observation leaves the calculation at its last known time. The technical term is *right censoring*. An exit never becomes a vote to close.
+## 2. Would you normally want to close it?
 
-PowerWatch uses a tool family such as Node when it has at least 50 comparable episodes. Otherwise it combines families. It hides the estimate when fewer than 50 qualify, fewer than 30 outcomes are observed through return or the end of the window, or follow-up ends too early to estimate the full window. The current launch is excluded. Missing network counters, brief work between checks and repeated sessions from the same project can all limit the estimate.
+Imagine a scorecard that learns from your **Keep** and **Would close** answers. Positive points lean toward Would close. Negative points lean toward Keep.
 
-## Would I keep it?
+| What PowerWatch sees | Example points |
+| --- | ---: |
+| Quiet for four hours | +30 |
+| Using 2 GB of memory | +20 |
+| Terminal attached | −25 |
+| Several child processes | −15 |
 
-Open **Processes** and select an eligible development group. By default, feedback appears after 30 continuous quiet minutes. Each answer describes what you would prefer *at the time you answer*.
+These numbers are made up to show how the clues add up. In this example, the attached terminal and child processes offset most of the points for quiet time and memory. If you often keep sessions with a terminal attached, that clue can pull future guesses further toward Keep.
 
-- **Keep** teaches a preference and excludes this episode from cleanup. Use **Protect** to exclude the entire launch.
-- **Would close** teaches the opposite preference. No command runs.
-- **Unsure** skips an example or removes its earlier answer. Changing an answer replaces it.
+**Logistic regression** learns how much weight to give each clue from your answers. It combines them into a score between zero and one. Higher scores mean the group looks more like ones you’d choose to close.
 
-**Logistic regression** learns a small scoring formula from those answers. It looks at quiet time, memory footprint, whether a terminal is attached and the number of child processes. For example, if you often keep groups connected to a terminal, that detail may shift future scores toward Keep. A *weight* is how much the formula changes its score for a change in one input, with the others fixed. A pattern in your choices does not tell us what caused them.
+## Both answers together for a different session
 
-The model is small enough to run locally and easy to inspect. It needs no subscription, language model or conversation contents. In batch review, PowerWatch prioritizes examples where the model is most undecided. Either answer is equally useful.
+> This group has an estimated 8% chance of resuming activity in the next two hours. It also resembles groups you’ve chosen to close.
+
+You might still want to keep it. A server you need tomorrow could easily stay quiet all evening. **Neither model knows what’s safe to close. PowerWatch never stops a monitored process.**
+
+Both models run on your Mac without a language model, GPU, internet connection or subscription.
+
+## How to give feedback
+
+Open **Processes** and select a development group. By default, feedback appears after 30 continuous quiet minutes.
+
+- **Keep** teaches your preference and excludes this episode from cleanup. Use **Protect** to exclude the entire launch.
+- **Would close** teaches the opposite preference. Nothing closes.
+- **Unsure** skips the example or clears your earlier answer.
+
+Changing an answer replaces it. Both choices count equally toward progress. In batch review, PowerWatch asks about the examples it’s most unsure about first.
 
 ## When can I trust a suggestion?
 
@@ -52,6 +70,8 @@ The test needs at least 20 decisions, including five of each answer. The model m
 These checks measure how well the model matches your previous feedback. They cannot predict unsaved work. PowerWatch falls back to general rules if the checks fail or enough examples expire.
 
 ## Under the hood
+
+PowerWatch uses a tool family such as Node when it has at least 50 comparable episodes. Otherwise it combines families. It hides the estimate when fewer than 50 qualify, fewer than 30 outcomes are observed through return or the end of the window, or follow-up ends too early to estimate the full window. The current launch is excluded. Missing network counters, brief work between checks and repeated sessions from the same project can all limit the estimate.
 
 - [Process grouping and quiet time](../Sources/PowerWatchCore/Sessions.swift) uses PID and launch time to distinguish two processes that reuse an ID. Memory is the estimated footprint of the tree. Shared resources can stay in use after a process exits.
 - [Return estimates and preference scoring](../Sources/PowerWatchCore/Learning.swift) contains the two calculations. The preference formula squashes a weighted sum into a score between zero and one. Training gently penalizes large weights to limit overreaction to a few examples. The formula caps quiet time at eight hours and child count at ten, and uses a logarithm so one enormous footprint does not dominate.
