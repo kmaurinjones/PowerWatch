@@ -523,3 +523,159 @@ final class MonitoringTests: XCTestCase {
         XCTAssertEqual(try db.stats(at: 1439)[false]?.eligible, 420)
     }
 }
+
+extension MonitoringTests {
+    private func task(_ id: Int = 10, parent: Int = 1, start: Int64 = 1000, cpu: Double = 0,
+                      net: Int? = nil, disk: Int = 0, state: String = "S", memory: Int = 300) -> TaskSample {
+        TaskSample(pid:id,parent:parent,start:start,name:"fixture",family:id == 10 ? "Claude" : "Node",
+                   state:state,terminal:true,memory:memory,cpu:0,seconds:cpu,read:disk,written:0,network:net)
+    }
+
+    func testSessionIdentityActivityAndNoTermination() throws {
+        var t = SessionTracker()
+        let rules = SessionRules()
+        for m in stride(from:0,through:300,by:5) {
+            t.observe([task(),task(11,parent:10)],minute:m,interval:5,rules:rules,record:true)
+        }
+        let group = try XCTUnwrap(t.groups.first)
+        XCTAssertEqual(t.groups.count,1)
+        XCTAssertEqual(group.members.count,2)
+        XCTAssertEqual(group.quiet,300)
+        XCTAssertEqual(group.memory,600)
+        XCTAssertEqual(group.members.first?.quietMinutes,300)
+        XCTAssertNil(t.reminderTotal(rules:rules,pressure:1,paused:false))
+        XCTAssertEqual(t.reminderTotal(rules:rules,pressure:2,paused:false),600)
+        XCTAssertNil(t.reminderTotal(rules:rules,pressure:4,paused:true))
+        XCTAssertEqual(t.episodes.count,1)
+        XCTAssertTrue(group.candidate)
+        XCTAssertTrue(group.prompt(cleanup:false,date:now).contains("Investigate only"))
+        XCTAssertTrue(group.prompt(cleanup:true,date:now).contains("independently confirmed"))
+        XCTAssertNotNil(t.label(group.id,close:true,minute:300))
+        XCTAssertNotNil(t.label(group.id,close:false,minute:300))
+        XCTAssertEqual(Learning(t.episodes).labels,1)
+        XCTAssertFalse(t.groups[0].candidate)
+        XCTAssertTrue(t.groups[0].prompt(cleanup:true,date:now).contains("Investigate only"))
+        XCTAssertNotNil(t.label(group.id,close:nil,minute:300))
+        XCTAssertEqual(Learning(t.episodes).labels,0)
+        t.observe([task(),task(11,parent:10,cpu:17)],minute:305,interval:5,rules:rules,record:true)
+        XCTAssertEqual(t.groups[0].kind,.waiting)
+        XCTAssertTrue(t.episodes[0].resumed)
+        XCTAssertEqual(t.groups[0].members.first?.quietMinutes,305)
+        XCTAssertEqual(t.groups[0].members.last?.quietMinutes,0)
+        t.protect(t.groups[0])
+        t.observe([task(),task(11,parent:10,cpu:17)],minute:310,interval:5,rules:rules,record:true)
+        XCTAssertEqual(t.groups[0].kind,.protected)
+        XCTAssertFalse(t.groups[0].candidate)
+        t.observe([task(start:2000)],minute:315,interval:5,rules:rules,record:true)
+        XCTAssertNotEqual(t.groups[0].id,group.id)
+        XCTAssertEqual(t.groups[0].kind,.unknown)
+        XCTAssertFalse(t.groups[0].protected)
+    }
+
+    func testQuietBreaksOnGapsChangesAndMissingEvidence() {
+        var t = SessionTracker()
+        func scan(_ p: TaskSample, _ minute: Int) {
+            t.observe([p],minute:minute,interval:1,rules:SessionRules(),record:true)
+        }
+        scan(task(),0)
+        scan(task(),1)
+        XCTAssertEqual(t.groups[0].quiet,1)
+        scan(task(net:40),2)
+        XCTAssertEqual(t.groups[0].kind,.active)
+        scan(task(net:40,disk:1),3)
+        XCTAssertEqual(t.groups[0].kind,.active)
+        scan(task(net:40,disk:1,memory:321),4)
+        XCTAssertEqual(t.groups[0].kind,.active)
+        scan(task(net:40,disk:1),100)
+        XCTAssertEqual(t.groups[0].quiet,0)
+        t.interrupt()
+        scan(task(),101)
+        XCTAssertEqual(t.groups[0].quiet,0)
+        scan(task(cpu:-1),102)
+        XCTAssertEqual(t.groups[0].kind,.waiting)
+        scan(task(state:"Z"),103)
+        XCTAssertEqual(t.groups[0].kind,.zombie)
+        XCTAssertTrue(t.episodes.isEmpty)
+        XCTAssertEqual(TaskSample.family("node",arguments:"node /local/mcp-server"),"MCP")
+        XCTAssertEqual(TaskSample.family("node",arguments:"node /local/codex"),"Codex")
+    }
+
+    func testSessionStorageRetentionAndReset() throws {
+        let db = try HistoryStore(path:":memory:")
+        var t = SessionTracker()
+        func scan(_ minute: Int, _ save: Bool = true) throws {
+            t.observe([task()],minute:minute,interval:5,rules:SessionRules(),record:save)
+            _ = try db.publish(Sample(reading,minute:minute),record:save,budget:nil,tracker:t)
+        }
+        for m in stride(from:60,through:180,by:5) { try scan(m) }
+        let token = task().id
+        XCTAssertEqual(try db.episodes().count,1)
+        try db.save(XCTUnwrap(t.label(token,close:false,minute:180)))
+        XCTAssertEqual(try db.episodes().first?.close,false)
+        let points = try db.points(token,since:0)
+        XCTAssertEqual(points.first?.memory,300)
+        XCTAssertLessThan(points.count,25)
+        try scan(181,false)
+        XCTAssertEqual(try db.points(token,since:0).count,points.count)
+        try scan(11000)
+        XCTAssertTrue(try XCTUnwrap(db.points(token,since:0).first).hourly)
+        try db.prune(93...97)
+        XCTAssertTrue(try db.episodes().isEmpty)
+        XCTAssertFalse(try db.points(token,since:0).contains { $0.id == 60 })
+        try db.save(try XCTUnwrap(t.episodes.first))
+        try db.resetLearning()
+        XCTAssertTrue(try db.episodes().isEmpty)
+        XCTAssertFalse(try db.points(token,since:0).isEmpty)
+        try db.prune(0...Int.max)
+        XCTAssertTrue(try db.points(token,since:0).isEmpty)
+    }
+
+    func testConditionalReturnRateHandlesCensoring() throws {
+        var t = SessionTracker()
+        for m in stride(from:0,through:30,by:5) {
+            t.observe([task()],minute:m,interval:5,rules:SessionRules(),record:true)
+        }
+        var examples = (0..<100).map { i -> Episode in
+            var e = Episode(key:Int64(i),begin:100,family:"Claude",duration:30)
+            e.duration = i < 20 ? 50 : i < 60 ? 80 : 180
+            e.resumed = (20..<60).contains(i)
+            return e
+        }
+        let estimate = try XCTUnwrap(Learning.returnRate(examples,group:t.groups[0]))
+        XCTAssertEqual(estimate.rate,0.5,accuracy:0.00001)
+        XCTAssertTrue(estimate.family)
+        examples.removeLast(60)
+        XCTAssertNil(Learning.returnRate(examples,group:t.groups[0]))
+    }
+
+    func testLearningGatesAndLaunchHoldout() throws {
+        var data = (0..<2000).map { i -> Episode in
+            var row = Episode(key:Int64(i),begin:i,family:"Codex",duration:30)
+            if i < 300 {
+                row.close = i.isMultiple(of:2)
+                row.features = [1,0.25,row.close == true ? 3.0 : 0.1,0,0]
+                row.labelMinute = i
+            }
+            return row
+        }
+        XCTAssertEqual(Learning([]).level,1)
+        XCTAssertEqual(Learning(Array(data.prefix(50))).level,2)
+        XCTAssertEqual(Learning(Array(data.prefix(200))).level,3)
+        let medium = Learning(Array(data.prefix(500)))
+        XCTAssertEqual(medium.level,4)
+        XCTAssertEqual(medium.progress,1)
+        let trained = Learning(data)
+        XCTAssertEqual(trained.level,5)
+        XCTAssertEqual(trained.fit?.falsePositives,0)
+        for i in 0..<300 { data[i].features = [1,0.5,0,0,0] }
+        XCTAssertFalse(Learning(data).ready)
+        for i in 0..<300 { data[i].close = true }
+        XCTAssertNil(Learning(data).fit)
+        var repeated = Array(repeating:data[0],count:500)
+        for i in repeated.indices {
+            repeated[i].labelMinute = i
+            repeated[i].close = i.isMultiple(of:2)
+        }
+        XCTAssertNil(Learning(repeated).fit)
+    }
+}

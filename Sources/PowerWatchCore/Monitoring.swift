@@ -2,6 +2,7 @@ import Foundation
 
 package struct Reading {
     package init() {}
+    package var tasks = [TaskSample]()
     package var overhead: AppUsage?
     package var adapterWatts: Double?
     package var cpu: Double?

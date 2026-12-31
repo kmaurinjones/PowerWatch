@@ -20,13 +20,58 @@ func sample() -> Reading {
     if sysctlbyname("vm.swapusage", &swap, &length, nil, 0) == 0 { r.swapMiB = Int(swap.xsu_used / 1048576) }
     let ps = Process(), output = Pipe()
     ps.executableURL = URL(fileURLWithPath: "/bin/ps")
-    ps.arguments = ["-Aww", "-o", "pid=,ppid=,pcpu=,rss=,ucomm=,args="]
+    ps.arguments = ["-Aww", "-o", "pid=,ppid=,pcpu=,rss=,uid=,state=,tty=,ucomm=,args="]
     ps.standardOutput = output
     do { try ps.run() } catch { return r }
     let bytes = output.fileHandleForReading.readDataToEndOfFile()
     ps.waitUntilExit()
     guard ps.terminationStatus == 0 else { return r }
-    r.readProcesses(String(decoding: bytes, as: UTF8.self), excluding: [String(getpid()), String(ps.processIdentifier)])
+    let traffic = Process(), stream = Pipe()
+    traffic.executableURL = URL(fileURLWithPath: "/usr/bin/nettop")
+    traffic.arguments = ["-P","-L","1","-n","-x","-J","bytes_in,bytes_out"]
+    traffic.standardOutput = stream
+    traffic.standardError = FileHandle.nullDevice
+    var network = [Int:Int]()
+    do {
+        try traffic.run()
+        let data = stream.fileHandleForReading.readDataToEndOfFile()
+        traffic.waitUntilExit()
+        if traffic.terminationStatus == 0 {
+            for line in String(decoding: data, as: UTF8.self).split(separator:"\n") {
+                let fields = line.split(separator:",")
+                if fields.count == 3, let suffix = fields[0].split(separator:".").last, let id = Int(suffix),
+                   let received = Int(fields[1]), let sent = Int(fields[2]) { network[id] = received + sent }
+            }
+        }
+    } catch { network.removeAll() }
+    var base = mach_timebase_info_data_t()
+    mach_timebase_info(&base)
+    let tick = Double(base.numer) / Double(base.denom) / 1e9
+    let uid = String(getuid())
+    let text = String(decoding: bytes, as: UTF8.self)
+    var rankings = ""
+    for line in text.split(separator: "\n") {
+        let f = line.split(maxSplits: 8, whereSeparator: \.isWhitespace)
+        guard f.count == 9, let pid = Int32(f[0]), pid != getpid(), pid != ps.processIdentifier else { continue }
+        rankings += f.prefix(4).joined(separator:" ") + " " + f.suffix(2).joined(separator:" ") + "\n"
+        guard f[4] == uid, let parent = Int(f[1]), let cpu = Double(f[2]), let state = f[5].first else { continue }
+        let name = String(f[7].prefix(while: { $0.isLetter || $0.isNumber || "_.-".contains($0) }))
+        var info = proc_bsdinfo(), usage = rusage_info_v6()
+        let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+        let known = proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size && info.pbi_uid == getuid()
+        let valid = known && withUnsafeMutablePointer(to: &usage) { pointer in
+            pointer.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) {
+                proc_pid_rusage(pid, RUSAGE_INFO_V6, $0) == 0
+            }
+        }
+        let start = known ? Int64(info.pbi_start_tvsec * 1_000_000 + info.pbi_start_tvusec) : 0
+        let time = usage.ri_user_time + usage.ri_system_time + usage.ri_child_user_time + usage.ri_child_system_time
+        r.tasks.append(TaskSample(pid:Int(pid), parent:parent, start:start, name:name,
+            family:TaskSample.family(name, arguments:f[8]), state:String(state), terminal:f[6] != "??",
+            memory:Int(usage.ri_phys_footprint / 1_048_576), cpu:cpu, seconds:valid ? Double(time)*tick : -1,
+            read:Int(usage.ri_diskio_bytesread), written:Int(usage.ri_diskio_byteswritten), network:network[Int(pid)]))
+    }
+    r.readProcesses(rankings, excluding: [])
     r.cpu = r.top.reduce(0) { $0 + $1.cpu } / Double(ProcessInfo.processInfo.activeProcessorCount)
     return r
 }

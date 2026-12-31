@@ -186,6 +186,15 @@ package final class HistoryStore {
                 """)
         }
         try exec("""
+            CREATE TABLE IF NOT EXISTS process_points (
+                minute INTEGER, token INTEGER, mb INTEGER, cpu INTEGER, reading INTEGER, writing INTEGER,
+                net INTEGER, children INTEGER, tty INTEGER, state INTEGER, hourly INTEGER,
+                PRIMARY KEY(minute,token)) WITHOUT ROWID;
+            CREATE INDEX IF NOT EXISTS process_launch ON process_points(token,minute);
+            CREATE INDEX IF NOT EXISTS process_detail ON process_points(minute) WHERE hourly=0;
+            CREATE TABLE IF NOT EXISTS episodes (
+                token INTEGER, minute INTEGER, last INTEGER, data BLOB NOT NULL,
+                PRIMARY KEY(token,minute)) WITHOUT ROWID;
             CREATE TEMP TABLE live AS SELECT * FROM samples WHERE 0;
             CREATE TABLE IF NOT EXISTS display_metrics AS
                 SELECT *, NULL AS watts5, NULL AS median7, NULL AS budget, NULL AS source_count
@@ -333,11 +342,94 @@ package final class HistoryStore {
         """
     private static let recent = "WINDOW recent AS (PARTITION BY ac ORDER BY minute RANGE BETWEEN 4 PRECEDING AND CURRENT ROW)"
 
-    package func publish(_ row: Sample, record: Bool, budget: Double?) throws -> (rows: [Sample], stats: [Bool:SourceStats]) {
+    package func save(_ episode: Episode) throws {
+        let stmt = try prepare("INSERT OR REPLACE INTO episodes VALUES(?,?,?,?)")
+        defer { sqlite3_finalize(stmt) }
+        let data = try JSONEncoder().encode(episode)
+        sqlite3_bind_int64(stmt,1,episode.key)
+        sqlite3_bind_int64(stmt,2,Int64(episode.begin))
+        sqlite3_bind_int64(stmt,3,Int64(max(episode.end,episode.labelMinute)))
+        let result = data.withUnsafeBytes {
+            sqlite3_bind_blob(stmt,4,$0.baseAddress,Int32(data.count),unsafeBitCast(-1,to:sqlite3_destructor_type.self))
+        }
+        guard result == SQLITE_OK, sqlite3_step(stmt) == SQLITE_DONE else { throw failure }
+    }
+
+    package func episodes() throws -> [Episode] {
+        let stmt = try prepare("SELECT data FROM episodes ORDER BY minute")
+        defer { sqlite3_finalize(stmt) }
+        var result = [Episode]()
+        while true {
+            switch sqlite3_step(stmt) {
+            case SQLITE_ROW:
+                guard let blob = sqlite3_column_blob(stmt,0) else { throw failure }
+                let data = Data(bytes:blob,count:Int(sqlite3_column_bytes(stmt,0)))
+                result.append(try JSONDecoder().decode(Episode.self,from:data))
+            case SQLITE_DONE: return result
+            default: throw failure
+            }
+        }
+    }
+
+    package func resetLearning() throws { try exec("DELETE FROM episodes") }
+
+    package struct Point: Identifiable {
+        package let id: Int, memory: Int, cpu: Double, disk: Int, net: Int?, children: Int, terminal: Bool, hourly: Bool
+    }
+
+    package func points(_ token: Int64, since minute: Int) throws -> [Point] {
+        let stmt = try prepare("SELECT * FROM process_points WHERE token=? AND minute>=? ORDER BY minute")
+        defer { sqlite3_finalize(stmt) }
+        sqlite3_bind_int64(stmt,1,token)
+        sqlite3_bind_int64(stmt,2,Int64(minute))
+        var result = [Point]()
+        func value(_ i: Int32) -> Int { Int(sqlite3_column_int64(stmt,i)) }
+        while true {
+            switch sqlite3_step(stmt) {
+            case SQLITE_ROW:
+                result.append(Point(id:value(0),memory:value(2),cpu:Double(value(3))/10,
+                    disk:value(4)+value(5),net:sqlite3_column_type(stmt,6)==SQLITE_NULL ? nil : value(6),
+                    children:value(7),terminal:value(8) != 0,hourly:value(10) != 0))
+            case SQLITE_DONE: return result
+            default: throw failure
+            }
+        }
+    }
+
+    private func recordSessions(_ tracker: SessionTracker, at minute: Int) throws {
+        for episode in tracker.changes { try save(episode) }
+        let stmt = try prepare("INSERT OR REPLACE INTO process_points VALUES(?,?,?,?,?,?,?,?,?,?,0)")
+        defer { sqlite3_finalize(stmt) }
+        for g in tracker.groups where g.savePoint && g.root.valid {
+            sqlite3_reset(stmt)
+            sqlite3_bind_int64(stmt,1,Int64(minute))
+            sqlite3_bind_int64(stmt,2,g.id)
+            let values: [Int?] = [g.memory,Int((g.cpu*10).rounded()),g.read,g.written,g.network,
+                                  g.members.count-1,g.terminal ? 1 : 0,g.root.state.utf8.first.map(Int.init)]
+            for (i, value) in values.enumerated() {
+                if let value { sqlite3_bind_int64(stmt,Int32(i+3),Int64(value)) }
+                else { sqlite3_bind_null(stmt,Int32(i+3)) }
+            }
+            guard sqlite3_step(stmt) == SQLITE_DONE else { throw failure }
+        }
+        let cutoff = (minute/60-168)*60
+        try exec("""
+            INSERT OR REPLACE INTO process_points
+            SELECT minute/60*60,token,round(avg(mb)),round(avg(cpu)),sum(reading),sum(writing),sum(net),
+                max(children),max(tty),NULL,1 FROM process_points
+            WHERE minute < \(cutoff) AND hourly=0 GROUP BY minute/60,token;
+            DELETE FROM process_points WHERE minute < \(cutoff) AND hourly=0;
+            """)
+    }
+
+    package func publish(_ row: Sample, record: Bool, budget: Double?, tracker: SessionTracker? = nil) throws -> (rows: [Sample], stats: [Bool:SourceStats]) {
         let end = row.minute
         try exec("BEGIN IMMEDIATE")
         do {
-            if record { try insert(row) }
+            if record {
+                try insert(row)
+                if let tracker { try recordSessions(tracker, at: end) }
+            }
             let stats = try stats(at: end)
             try exec("DELETE FROM display_metrics")
             try insert(row, live: true)
@@ -403,6 +495,9 @@ package final class HistoryStore {
                     OR EXISTS (SELECT 1 FROM display_metrics WHERE \(predicate));
                 DELETE FROM samples WHERE \(predicate);
                 DELETE FROM events WHERE \(predicate);
+                DELETE FROM process_points WHERE \(predicate);
+                DELETE FROM process_points WHERE hourly=1 AND minute BETWEEN \(max(Int.min+59,minutes.lowerBound)-59) AND \(minutes.lowerBound) AND minute+59>=\(minutes.lowerBound);
+                DELETE FROM episodes WHERE minute<=\(minutes.upperBound) AND last>=\(minutes.lowerBound);
                 COMMIT
                 """)
         } catch {
