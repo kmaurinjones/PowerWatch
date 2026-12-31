@@ -56,13 +56,13 @@ struct SessionsView: View {
                 Text("\(Int(learning.progress * 100))%").monospacedDigit().foregroundStyle(.secondary)
                 Spacer()
                 Button("Learning details") { showLearning = true }
-                    .help("See the milestones, validation results and factors the model uses.")
+                    .help("Learn why PowerWatch uses two local models, check their progress or open the GitHub guide.")
                 Button(reviewing ? "Finish review" : queue == 0 ? "Nothing to rate" : "Rate \(queue) sessions") {
                     skipped.removeAll()
                     reviewing.toggle()
                     selected = nil
                 }.disabled(!reviewing && queue == 0)
-                    .help("Review unlabeled idle episodes one at a time. Once a model is available, uncertain examples come first.")
+                    .help("Review unlabeled idle episodes one at a time. Once PowerWatch learns from both choices, it asks about the hardest decisions first.")
             }
             HStack(spacing:3) {
                 ForEach(0..<32,id:\.self) { i in
@@ -75,7 +75,7 @@ struct SessionsView: View {
                         }
                 }
             }.frame(height:10).animation(reduceMotion ? nil : .easeOut(duration:0.45), value:learning.progress)
-                .help("Half comes from 500 idle episodes and half from 100 decisions. Filling this bar starts eligibility for validation. It does not measure confidence.")
+                .help("Half comes from 500 idle episodes and half from 100 decisions. A full bar means enough examples for a check. PowerWatch must still show it can predict your choices.")
                 .accessibilityElement().accessibilityLabel("Training data collected").accessibilityValue(learning.progress.formatted(.percent))
             HStack {
                 Text("\(learning.count) / 500 episodes").help("One continuous quiet stretch counts once, however many times it’s sampled. Only development groups count.")
@@ -83,7 +83,7 @@ struct SessionsView: View {
                 Text("\(learning.labels) / 100 decisions").help("Keep and Would close count equally. Changing an answer replaces it. Unsure contributes no label.")
                 Spacer()
                 Text(learning.ready ? "Validated preferences" : "General rules in use")
-                    .help("Advice stays rule-based until the model beats both comparison rules on held-out launches with few false alarms.")
+                    .help("PowerWatch uses time and memory rules until it predicts your answers better than simple guesses. Open Learning details for the checks.")
             }.font(.callout).foregroundStyle(.secondary)
         }.padding(13).background(.background,in:RoundedRectangle(cornerRadius:12))
     }
@@ -232,10 +232,13 @@ private struct SessionDetail: View {
 
     private var decisions: some View {
         VStack(alignment:.leading,spacing:7) {
-            if let advice = model.learning.advice(group) { Text(advice).font(.callout.bold()) }
+            if let advice = model.learning.advice(group) {
+                Text(advice).font(.callout.bold())
+                    .help("Logistic regression combines quiet time, memory, terminal attachment and child count to estimate your preference. Only your feedback teaches it. A suggestion never authorizes closing work.")
+            }
             if let estimate = Learning.returnRate(model.tracker.episodes,group:group) {
                 Text("History  ·  \(estimate.rate.formatted(.percent.precision(.fractionLength(0)))) estimated to resume within 2h (\(estimate.count) \(estimate.family ? group.family : "pooled") episodes).")
-                    .help("Based on earlier stretches lasting at least this long. A session that disappears contributes only while observed. This estimate cannot establish that work is abandoned.")
+                    .help("Survival analysis estimates how often similar groups resumed in the next two hours. Pooled means multiple tool families contributed. Disappearing sessions count only while observed. Your feedback does not affect this estimate.")
             }
             Text(group.decision.map { $0 ? "Your preference · Would close" : "Your preference · Keep" } ?? "Would you keep this session?").fontWeight(.medium)
             HStack {
@@ -374,10 +377,10 @@ struct SessionSettings: View {
         }
         Section("Local learning") {
             Toggle("Learn from idle episodes and my feedback",isOn:$model.rules.learning)
-                .help("Use a local survival estimate and logistic regression. Off pauses learning and hides predictions. Stored decisions expire with history.")
+                .help("Learn when quiet groups resume and which ones you prefer to keep. This runs on your Mac without AI reports. Turning it off pauses learning and hides predictions. Saved decisions expire with history.")
             Text("PowerWatch keeps changes and hourly checkpoints for seven days, then hourly summaries for the remaining history window. No session URLs, arguments or process names are saved.").foregroundStyle(.secondary)
             HStack {
-                Button("Learning details") { details = true }.help("Review progress, evaluation results and the strongest model factors.")
+                Button("Learning details") { details = true }.help("Learn how the two estimates work, see your progress and open the GitHub guide.")
                 Button("Reset learning…",role:.destructive) { reset = true }
                     .help("Forget idle episodes and labels while keeping process charts and protected launches.")
             }.sheet(isPresented:$details) { LearningDetails(model:model) }
@@ -392,40 +395,77 @@ struct SessionSettings: View {
 private struct LearningDetails: View {
     @ObservedObject var model: Monitor
     @Environment(\.dismiss) var dismiss
+    @State private var checks = false
+
     var body: some View {
         let m = model.learning
         VStack(alignment:.leading,spacing:14) {
+            Text("How PowerWatch learns").font(.title2.bold())
+            if !model.rules.learning { Text("Learning paused. Saved answers stay until they expire or you reset learning.") }
+            else {
+                Text("\(m.count) episodes   ·   \(m.keeps) Keep   ·   \(m.labels-m.keeps) Would close")
+                    .help("Each continuous quiet period counts once. Keep and Would close count equally. Unsure adds no vote.")
+            }
+            Picker("Learning",selection:$checks) {
+                Text("How it works").tag(false)
+                Text("Progress and checks").tag(true)
+            }.labelsHidden().pickerStyle(.segmented)
+                .help("See what the two estimates mean or check how well PowerWatch predicts your choices.")
+            ScrollView {
+                VStack(alignment:.leading,spacing:12) {
+                    if checks { evaluation(m) } else { explanation }
+                }.frame(maxWidth:.infinity,alignment:.leading).padding(.trailing,6)
+            }.id(checks)
+            Divider()
             HStack {
-                Text("Learning your preferences").font(.title2.bold())
+                Link("Read the learning guide on GitHub ↗",destination:URL(string:"https://github.com/kmaurinjones/PowerWatch/blob/main/docs/Learning.md")!)
+                    .help("Open examples, the exact checks and links to the Swift source in your browser. The link includes no local data.")
                 Spacer()
                 Button("Done") { dismiss() }.keyboardShortcut(.defaultAction).help("Return without changing settings.")
             }
-            if !model.rules.learning { Text("Learning paused. Existing feedback stays until it expires or you reset it.") }
-            Text("\(m.count) episodes   ·   \(m.keeps) Keep   ·   \(m.labels-m.keeps) Would close").font(.headline)
-            Text("One continuous quiet period in a development tree counts once. Unsure adds no label. Sleep, missing checks and changes to the tree break a streak. Earlier examples expire with your history.")
-            Divider()
-            ForEach(Array(["Observing · Conservative rules from the first check.",
-                "Recognizing patterns · 50 episodes. Estimate return within two hours when enough similar observations cover that window.",
-                "Learning your habits · 200 episodes and 50 decisions. Train privately when both choices are represented.",
-                "Personalized · 500 episodes, 100 decisions and a passing evaluation.",
-                "Fine-tuned · 2,000 episodes, 300 decisions and a separate passing model for a family with at least 100 decisions."].enumerated()),id:\.offset) { index, text in
-                Label(text,systemImage:index < m.level ? "checkmark.circle.fill" : "circle")
-                    .foregroundStyle(index < m.level ? Color.primary : Color.secondary)
-            }
-            Divider()
-            Text(m.ready ? "Preferences in use" : "General rules in use").font(.headline)
-            Text("We test on the newest quarter of decisions and exclude those launches from training. The model needs 20 test decisions, at least five of each choice, fewer mistakes than both keeping everything and a two-hour rule, and at most one false alarm per ten Keep answers.")
-            if let fit = m.fit {
-                Text("Correct \(fit.correct)/\(fit.size)   ·   Best rule \(fit.baseline)/\(fit.size)   ·   False alarms \(fit.falsePositives)/\(fit.keeps) Keep")
-                    .help("These counts describe past choices. They do not guarantee that closing a session is safe.")
-                let names = ["Quiet time","Footprint","Terminal attached","Child count"]
-                let factors = fit.weights.dropFirst().enumerated().sorted { abs($0.element) > abs($1.element) }
-                Text("Largest fitted weights   ·   " + factors.prefix(2).map { names[$0.offset] + ($0.element > 0 ? " → review" : " → keep") }.joined(separator:"   ·   "))
-                    .help("Direction of a learned association on the model’s input scales. It is not a cause or a safety score.")
-                if !m.families.isEmpty { Text("Family models   ·   " + m.families.keys.sorted().joined(separator:", ")) }
-            } else {
-                Text("Waiting for enough data and at least 8 examples of each choice in training. Progress measures data collected, not accuracy.").foregroundStyle(.secondary)
-            }
-        }.padding(24).frame(width:585).fixedSize(horizontal:false,vertical:true)
+        }.padding(24).frame(width:585,height:548)
+    }
+
+    @ViewBuilder private var explanation: some View {
+        Text("A quiet server might be waiting for your next build. Two models help you decide what deserves a closer look. Each is a calculation that learns from examples on your Mac.")
+        Text("Will this group get busy again?").font(.headline)
+            .help("A group includes a development tool and the processes it started. Busy children count as activity.")
+        Text("PowerWatch looks at other groups that stayed quiet this long. How often did they resume within two hours? If your Mac went to sleep, only the time before sleep counts.")
+        Text("Method · Kaplan–Meier survival analysis").foregroundStyle(.secondary)
+            .help("Survival means staying quiet here. A session that disappears stops contributing at its last observation. Its disappearance never counts as a vote to close.")
+        Divider()
+        Text("Would you usually keep it?").font(.headline)
+            .help("This learns your preferences from explicit answers. Returning activity and your decision to keep something are different questions.")
+        Text("Your “Keep” and “Would close” answers teach PowerWatch to weigh quiet time, memory, whether a terminal is attached and how many child processes the group has. If you often keep sessions with a terminal, that clue may shift its guess toward Keep.")
+        Text("Method · Logistic regression").foregroundStyle(.secondary)
+            .help("Logistic regression combines four clues into a score from zero to one. A high score means the session resembles ones you’d close. It cannot measure the risk of closing it.")
+        Text("Neither model sees unsaved work or knows what’s safe to close. PowerWatch never closes your processes.").fontWeight(.medium)
+    }
+
+    @ViewBuilder private func evaluation(_ m: Learning) -> some View {
+        Text("One uninterrupted quiet stretch counts once. Examples expire with history.").help("Sleep, gaps between checks and changes to the group interrupt a stretch.")
+        Divider()
+        ForEach(Array(["Observing · Conservative rules from the first check.",
+            "Recognizing patterns · 50 episodes. Show estimates when enough match.",
+            "Learning your habits · 200 episodes and 50 decisions across both choices.",
+            "Personalized · 500 episodes, 100 decisions and a passing test.",
+            "Fine-tuned · 2,000 episodes, 300 decisions and a separate passing test for a tool family with 100 decisions."].enumerated()),id:\.offset) { index, text in
+            Label(text,systemImage:index < m.level ? "checkmark.circle.fill" : "circle")
+                .foregroundStyle(index < m.level ? Color.primary : Color.secondary)
+        }
+        Divider()
+        Text(m.ready ? "Preferences in use" : "General rules in use").font(.headline)
+        Text("PowerWatch tests its guesses on the newest quarter of your answers. It must beat two simple rules and rarely suggest closing something you’d keep.").help("The test uses separate launches that the model never trained on. At least 20 test answers, including five of each kind. The rules are always Keep and Would close after two quiet hours. At most one false alarm per ten Keep answers.")
+        if let fit = m.fit {
+            Text("Correct \(fit.correct)/\(fit.size)   ·   Best rule \(fit.baseline)/\(fit.size)   ·   False alarms \(fit.falsePositives)/\(fit.keeps) Keep")
+                .help("Correct shows how often the model matched you. Best rule shows how often the better simple rule matched you. A false alarm means the model guessed Would close when you chose Keep.")
+            let names = ["Quiet time","Footprint","Terminal attached","Child count"]
+            let factors = fit.weights.dropFirst().enumerated().sorted { abs($0.element) > abs($1.element) }
+            Text("Learned patterns   ·   " + factors.prefix(2).map { names[$0.offset] + ($0.element > 0 ? " → review" : " → keep") }.joined(separator:"   ·   "))
+                .help("The arrows show how these inputs shift the model’s guess, with the others held constant. They cannot tell you why you made a choice.")
+            if !m.families.isEmpty { Text("Family models   ·   " + m.families.keys.sorted().joined(separator:", ")) }
+        } else {
+            Text("Learning needs at least eight of each answer after setting aside the test launches. More examples can help, but a full bar never guarantees accuracy.").foregroundStyle(.secondary)
+        }
     }
 }
