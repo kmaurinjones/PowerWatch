@@ -20,14 +20,12 @@ struct SessionsView: View {
     @State private var selected: Int64?
     @State private var showLearning = false
     @State private var showServers = false
-    @State private var reviewing = false
-    @State private var skipped = Set<Int64>()
+    @State private var inspected: TaskSample?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var learning: Learning { model.learning }
 
     private var rows: [Session] {
         model.tracker.groups.filter { g in
-            if reviewing { return g.episode != nil && g.decision == nil && !skipped.contains(g.id) }
             let included = filter == "All" || (filter == "Development" && g.developer) ||
                 (filter == "Review" && g.candidate) || (filter == "Protected" && g.protected)
             return included && (query.isEmpty || g.chatTooltip.localizedCaseInsensitiveContains(query) || g.members.contains {
@@ -35,10 +33,6 @@ struct SessionsView: View {
                 $0.family.localizedCaseInsensitiveContains(query)
             })
         }.sorted {
-            if reviewing {
-                let a = learning.priority($0), b = learning.priority($1)
-                if a != b { return a > b }
-            }
             if $0.candidate != $1.candidate { return $0.candidate }
             if $0.memory != $1.memory { return $0.memory > $1.memory }
             return $0.id < $1.id
@@ -46,7 +40,6 @@ struct SessionsView: View {
     }
 
     private var progress: some View {
-        let queue = model.tracker.groups.filter { $0.episode != nil && $0.decision == nil }.count
         return VStack(alignment:.leading,spacing:9) {
             HStack {
                 Image(systemName: learning.ready ? "checkmark.seal.fill" : "chart.bar.fill")
@@ -58,12 +51,6 @@ struct SessionsView: View {
                 Spacer()
                 Button("Learning details") { showLearning = true }
                     .help("Learn why PowerWatch uses two local models, check their progress or open the GitHub guide.")
-                Button(reviewing ? "Finish review" : queue == 0 ? "Nothing to rate" : "Rate \(queue) sessions") {
-                    skipped.removeAll()
-                    reviewing.toggle()
-                    selected = nil
-                }.disabled(!reviewing && queue == 0)
-                    .help("Review unlabeled idle episodes one at a time. Once PowerWatch learns from both choices, it asks about the hardest decisions first.")
             }
             HStack(spacing:3) {
                 ForEach(0..<32,id:\.self) { i in
@@ -81,7 +68,7 @@ struct SessionsView: View {
             HStack {
                 Text("\(learning.count) / 500 episodes").help("One continuous quiet stretch counts once, however many times it’s sampled. Only development groups count.")
                 Spacer()
-                Text("\(learning.labels) / 100 decisions").help("Keep and Would close count equally. Changing an answer replaces it. Unsure contributes no label.")
+                Text("\(learning.labels) / 100 decisions").help("Only explicit Keep and Quit choices fill this half. Cancelling Quit or moving on can help training without filling the bar.")
                 Spacer()
                 Text(learning.ready ? "Validated preferences" : "General rules in use")
                     .help("PowerWatch uses time and memory rules until it predicts your answers better than simple guesses. Open Learning details for the checks.")
@@ -107,28 +94,20 @@ struct SessionsView: View {
             }
             if model.rules.learning {
                 progress
-                if learning.count == 0 {
-                    Text("Keep and Would close unlock after \(model.rules.idle) quiet minutes in a development group. Both are feedback only.")
-                        .font(.callout).foregroundStyle(.secondary)
-                }
             }
-            if reviewing {
-                Text("\(list.count) remaining  ·  Each answer only trains your local model. Nothing closes.").font(.headline)
-            } else {
-                HStack {
-                    Picker("Show", selection:$filter) {
-                        ForEach(["Development","All","Review","Protected"],id:\.self) { Text($0).tag($0) }
-                    }.labelsHidden().pickerStyle(.segmented)
-                        .help("All shows your account’s processes. Development groups recognized tools with their descendants. Review shows large, long-idle groups. Protected groups stay out of cleanup.")
-                    TextField("Chat, name or PID",text:$query).textFieldStyle(.roundedBorder).frame(width:180)
-                        .help("Search the conversation titles and processes in each group. A PID is the number macOS assigned to a process.")
-                    Spacer()
-                    Text("\(list.count)").foregroundStyle(.secondary).monospacedDigit()
-                }
+            HStack {
+                Picker("Show", selection:$filter) {
+                    ForEach(["Development","All","Review","Protected"],id:\.self) { Text($0).tag($0) }
+                }.labelsHidden().pickerStyle(.segmented)
+                    .help("Review filters large, quiet groups. Protected shows groups you locked against cleanup and Quit.")
+                TextField("Chat, name or PID",text:$query).textFieldStyle(.roundedBorder).frame(width:180)
+                    .help("Search conversation titles and processes in each group.")
+                Spacer()
+                Text("\(list.count)").foregroundStyle(.secondary).monospacedDigit()
             }
             if list.isEmpty {
-                ContentUnavailableView(reviewing ? "Review complete" : "No matching processes",systemImage:reviewing ? "checkmark.circle" : "magnifyingglass",
-                    description:Text(reviewing ? "Use Finish review to return to your sessions." :
+                ContentUnavailableView("No matching processes",systemImage:"magnifyingglass",
+                    description:Text(
                         model.reviewedAt == nil ? "Waiting for the next scheduled check." :
                         filter == "Review" ? "No unprotected development tree meets both review thresholds." : "Try All or clear your search."))
             } else {
@@ -136,7 +115,11 @@ struct SessionsView: View {
                     ScrollView {
                         LazyVStack(spacing:4) {
                             ForEach(list) { g in
-                                Button { selected = g.id } label: {
+                                Button {
+                                    if inspected?.id != g.id { finishInspection() }
+                                    selected = g.id
+                                    if model.rules.learning && !g.protected { inspected = g.root }
+                                } label: {
                                     VStack(alignment:.leading,spacing:5) {
                                         HStack {
                                             Text(g.root.name).fontWeight(.semibold).lineLimit(1).layoutPriority(1)
@@ -165,22 +148,24 @@ struct SessionsView: View {
                     }.frame(width:248)
                     Divider()
                     if let group, let date = model.reviewedAt {
-                        SessionDetail(model:model,group:group,stamp:date,reviewing:reviewing) { choice in
-                            if choice != nil || !reviewing { model.feedback(group,choice) }
-                            if reviewing { skipped.insert(group.id); selected = nil }
-                        }.id(group.id)
+                        SessionDetail(model:model,group:group,stamp:date).id(group.id)
                     } else {
                         ContentUnavailableView("Selection no longer visible",systemImage:"list.bullet",description:Text("Select a group to inspect its activity."))
                     }
                 }
             }
-            Text("Quiet time can include waiting for input or remote work. PowerWatch never closes processes.")
+            Text("\(model.rules.learning ? "Moving on after selecting a PID gives a weak Keep hint. Cancelling Quit gives a strong one." : "Learning is off.") Quit always asks first.")
                 .font(.callout).foregroundStyle(.secondary)
         }
-        .onChange(of:filter) { selected = nil }
-        .onChange(of:query) { selected = nil }
+        .onDisappear { finishInspection() }
+        .onChange(of:filter) { finishInspection(); selected = nil }
+        .onChange(of:query) { finishInspection(); selected = nil }
         .onAppear { selected = list.first?.id }
         .sheet(isPresented:$showLearning) { LearningDetails(model:model) }
+    }
+    private func finishInspection() {
+        if let inspected { model.feedback(inspected,.inspected) }
+        inspected = nil
     }
 }
 
@@ -188,8 +173,6 @@ private struct SessionDetail: View {
     @ObservedObject var model: Monitor
     let group: Session
     let stamp: Date
-    let reviewing: Bool
-    let feedback: (Bool?) -> Void
     @State private var expanded = false
     @State private var showChats = false
     @State private var copied = ""
@@ -211,9 +194,11 @@ private struct SessionDetail: View {
                             .help(group.chatTooltip)
                     }
                     Spacer(minLength:0)
-                    Button(group.protected ? "Unprotect" : "Protect", systemImage:group.protected ? "lock.open" : "lock") { model.protect(group) }
-                        .disabled(!group.root.valid)
-                        .help("Exclude this launch and its tree from review and cleanup until you unprotect it or it exits. Monitoring continues.")
+                    ProcessActions(model:model,task:group.root,locked:group.protected)
+                    Button(group.protected ? "Unlock group" : "Lock group", systemImage:group.protected ? "lock.fill" : "lock.open") {
+                        model.protect(group)
+                    }.labelStyle(.iconOnly).disabled(!group.root.valid)
+                        .help(group.protected ? "Unlock this group to allow Quit and cleanup review." : "Lock this launch and its children. Blocks Quit and cleanup suggestions without teaching the model.")
                 }
                 if !group.chats.isEmpty { conversations }
                 HStack {
@@ -245,7 +230,7 @@ private struct SessionDetail: View {
                         .help("Copies the displayed identity and evidence. Asks an external assistant to inspect only and leave all work untouched.")
                     Button(copied == "cleanup" ? "Copied" : "Copy cleanup request") { copy(true) }
                         .disabled(!group.candidate)
-                        .help("Only available for review candidates. Pasting this can authorize another assistant to close a verified abandoned group. PowerWatch itself takes no action.")
+                        .help("Only available for review candidates. Pasting this can authorize another assistant to close a verified abandoned group. Copying makes no changes.")
                 }
                 Text("Pasting a cleanup request may let another assistant stop verified abandoned work.").font(.caption).foregroundStyle(.secondary)
             }.padding(.trailing,8).frame(maxWidth:.infinity,alignment:.leading)
@@ -320,13 +305,6 @@ private struct SessionDetail: View {
                 Text("History  ·  \(estimate.rate.formatted(.percent.precision(.fractionLength(0)))) estimated to resume within 2h (\(estimate.count) \(estimate.family ? group.family : "pooled") episodes).")
                     .help("Survival analysis estimates how often similar groups resumed in the next two hours. Pooled means multiple tool families contributed. Disappearing sessions count only while observed. Your feedback does not affect this estimate.")
             }
-            Text(group.decision.map { $0 ? "Your preference · Would close" : "Your preference · Keep" } ?? "Would you keep this session?").fontWeight(.medium)
-            HStack {
-                Button("Keep") { feedback(false) }.help("Label this episode Keep and exclude it from cleanup while it stays idle. Use Protect for the whole launch.")
-                Button("Would close") { feedback(true) }.help("Record a preference only. Even a positive label never closes anything.")
-                Button("Unsure") { feedback(nil) }.help("Skip this example or remove its current answer. This earns no progress.")
-            }
-            Text("Feedback only. Both choices count equally.").font(.caption).foregroundStyle(.secondary)
         }.padding(10).frame(maxWidth:.infinity,alignment:.leading).background(.background,in:RoundedRectangle(cornerRadius:8))
     }
 
@@ -420,7 +398,8 @@ private struct SessionDetail: View {
                         Text(task.quietMinutes.map { $0 == 0 ? "Busy" : "\($0)m quiet" } ?? "—")
                             .foregroundStyle(.secondary)
                             .help("Quiet time for this PID alone. A dash means there is no comparable previous reading.")
-                        Text(task.valid ? "\(task.memory) MiB" : "—").frame(width:80,alignment:.trailing)
+                        Text(task.valid ? "\(task.memory) MiB" : "—").frame(width:68,alignment:.trailing)
+                        ProcessActions(model:model,task:task,locked:group.protected)
                     }.font(.callout).monospacedDigit()
                         .help("Parent PID \(task.parent). \(task.terminal ? "Terminal attached." : "No terminal seen.") State \(task.state) · R running, S sleeping, I idle, T stopped, U blocked, Z exited. CPU uses interval averages when available and the current reading otherwise. Memory is this process’s footprint.")
                 }
@@ -468,9 +447,9 @@ struct SessionSettings: View {
             }
         }
         Section("Local learning") {
-            Toggle("Learn from idle episodes and my feedback",isOn:$model.rules.learning)
+            Toggle("Learn from idle time and process choices",isOn:$model.rules.learning)
                 .help("Learn when quiet groups resume and which ones you prefer to keep. This runs on your Mac without AI reports. Turning it off pauses learning and hides predictions. Saved decisions expire with history.")
-            Text("PowerWatch keeps changes and hourly checkpoints for seven days, then hourly summaries for the remaining history window. No session URLs, arguments or process names are saved.").foregroundStyle(.secondary)
+            Text("Selecting a PID and moving on gives a weak Keep hint. Cancelling Quit gives a strong one. Only Keep and confirmed requests count toward progress. PowerWatch keeps changes and hourly checkpoints for seven days, then hourly summaries for the remaining history window. No session URLs, arguments or process names are saved.").foregroundStyle(.secondary)
             HStack {
                 Button("Learning details") { details = true }.help("Learn how the two estimates work, see your progress and open the GitHub guide.")
                 Button("Reset learning…",role:.destructive) { reset = true }
@@ -496,7 +475,9 @@ private struct LearningDetails: View {
             if !model.rules.learning { Text("Learning paused. Saved answers stay until they expire or you reset learning.") }
             else {
                 Text("\(m.count) episodes   ·   \(m.keeps) Keep   ·   \(m.labels-m.keeps) Would close")
-                    .help("Each continuous quiet period counts once. Keep and Would close count equally. Unsure adds no vote.")
+                    .help("One decision per launch. A later choice replaces the previous one. Hints only help with training.")
+                Text("\(m.cancellations) cancelled quits  ·  \(m.inspections) inspections").foregroundStyle(.secondary)
+                    .help("Cancel weighs 80% of a Keep. Moving on weighs up to 10%. Neither counts toward milestones or test accuracy.")
             }
             Picker("Learning",selection:$checks) {
                 Text("How it works").tag(false)
@@ -527,11 +508,12 @@ private struct LearningDetails: View {
             .help("Survival means staying quiet here. A session that disappears stops contributing at its last observation. Its disappearance never counts as a vote to close.")
         Divider()
         Text("Would you usually keep it?").font(.headline)
-            .help("This learns your preferences from explicit answers. Returning activity and your decision to keep something are different questions.")
-        Text("Your “Keep” and “Would close” answers teach PowerWatch to weigh quiet time, memory, whether a terminal is attached and how many child processes the group has. For one linked conversation it can also weigh recent activity, the last speaker and whether the turn finished. It never learns from the words.")
+            .help("The model learns from your choices and weaker hints. Returning activity and your decision to keep something are different questions.")
+        Text("Keep and confirmed Quit requests teach PowerWatch to weigh quiet time, memory, whether a terminal is attached and how many child processes the group has. For one linked conversation it can also weigh recent activity, the last speaker and whether the turn finished. It never learns from the words.")
+        Text("Cancelling Quit is a strong hint to keep that PID for now. Selecting a process and moving on is a weak hint. Background scans give no votes. A later decision replaces a hint.")
         Text("Method · Logistic regression").foregroundStyle(.secondary)
             .help("Logistic regression combines your feedback and measured clues into a score from zero to one. A high score means the session resembles ones you’d close. It cannot measure the risk of closing it.")
-        Text("Neither model sees unsaved work or knows what’s safe to close. PowerWatch never closes your processes.").fontWeight(.medium)
+        Text("Neither model sees unsaved work or knows what’s safe to close. Only you can confirm a quit request.").fontWeight(.medium)
     }
 
     @ViewBuilder private func evaluation(_ m: Learning) -> some View {

@@ -195,6 +195,8 @@ package final class HistoryStore {
             CREATE TABLE IF NOT EXISTS episodes (
                 token INTEGER, minute INTEGER, last INTEGER, data BLOB NOT NULL,
                 PRIMARY KEY(token,minute)) WITHOUT ROWID;
+            CREATE TABLE IF NOT EXISTS process_choices (
+                token INTEGER PRIMARY KEY, minute INTEGER, last INTEGER, data BLOB NOT NULL);
             CREATE TEMP TABLE live AS SELECT * FROM samples WHERE 0;
             CREATE TABLE IF NOT EXISTS display_metrics AS
                 SELECT *, NULL AS watts5, NULL AS median7, NULL AS budget, NULL AS source_count
@@ -343,7 +345,8 @@ package final class HistoryStore {
     private static let recent = "WINDOW recent AS (PARTITION BY ac ORDER BY minute RANGE BETWEEN 4 PRECEDING AND CURRENT ROW)"
 
     package func save(_ episode: Episode) throws {
-        let stmt = try prepare("INSERT OR REPLACE INTO episodes VALUES(?,?,?,?)")
+        let table = episode.choice == nil ? "episodes" : "process_choices"
+        let stmt = try prepare("INSERT OR REPLACE INTO \(table) VALUES(?,?,?,?)")
         defer { sqlite3_finalize(stmt) }
         let data = try JSONEncoder().encode(episode)
         sqlite3_bind_int64(stmt,1,episode.key)
@@ -355,8 +358,8 @@ package final class HistoryStore {
         guard result == SQLITE_OK, sqlite3_step(stmt) == SQLITE_DONE else { throw failure }
     }
 
-    package func episodes() throws -> [Episode] {
-        let stmt = try prepare("SELECT data FROM episodes ORDER BY minute")
+    package func episodes(choices: Bool = false) throws -> [Episode] {
+        let stmt = try prepare("SELECT data FROM \(choices ? "process_choices" : "episodes") ORDER BY minute")
         defer { sqlite3_finalize(stmt) }
         var result = [Episode]()
         while true {
@@ -371,7 +374,11 @@ package final class HistoryStore {
         }
     }
 
-    package func resetLearning() throws { try exec("DELETE FROM episodes") }
+    package func resetLearning() throws {
+        try exec("BEGIN IMMEDIATE")
+        do { try exec("DELETE FROM episodes; DELETE FROM process_choices; COMMIT") }
+        catch { try exec("ROLLBACK"); throw error }
+    }
 
     package struct Point: Identifiable {
         package let id: Int, memory: Int, cpu: Double, disk: Int, net: Int?, children: Int, terminal: Bool, hourly: Bool
@@ -497,6 +504,7 @@ package final class HistoryStore {
                 DELETE FROM events WHERE \(predicate);
                 DELETE FROM process_points WHERE \(predicate);
                 DELETE FROM process_points WHERE hourly=1 AND minute BETWEEN \(max(Int.min+59,minutes.lowerBound)-59) AND \(minutes.lowerBound) AND minute+59>=\(minutes.lowerBound);
+                DELETE FROM process_choices WHERE \(predicate);
                 DELETE FROM episodes WHERE minute<=\(minutes.upperBound) AND last>=\(minutes.lowerBound);
                 COMMIT
                 """)

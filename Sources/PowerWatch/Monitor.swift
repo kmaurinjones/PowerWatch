@@ -9,6 +9,7 @@ final class Monitor: ObservableObject {
     @Published private(set) var tracker = SessionTracker()
     @Published private(set) var learning = Learning([])
     @Published private(set) var reviewedAt: Date?
+    @Published var requestedQuits = Set<Int64>()
     @Published var reminder = ""
     private var lastReview = Date.distantPast
     @Published var updated = Date()
@@ -91,7 +92,8 @@ final class Monitor: ObservableObject {
             events = try db.events(since: 0)
             database = db
             tracker.episodes = try db.episodes()
-            if rules.learning { learning = Learning(tracker.episodes) }
+            tracker.choices = Dictionary(uniqueKeysWithValues:try db.episodes(choices:true).map { ($0.key,$0) })
+            if rules.learning { learning = tracker.learning }
             mark("Launch")
             measure(rebase: true)
         } catch { self.error = "History unavailable. \(error.localizedDescription)" }
@@ -124,7 +126,7 @@ final class Monitor: ObservableObject {
     }
 
     var cleanup: String {
-        let keep = tracker.groups.filter { $0.protected || $0.decision == false || $0.kind == .waiting }
+        let keep = tracker.groups.filter { $0.protected || $0.kept || $0.kind == .waiting }
         let ids = keep.flatMap { $0.members.map { String($0.pid) } }.joined(separator:", ")
         let leads = tracker.groups.filter(\.candidate).prefix(8).map(\.evidence).joined(separator:"\n")
         let stamp = reviewedAt?.formatted(date:.numeric,time:.standard) ?? "unavailable"
@@ -146,7 +148,7 @@ final class Monitor: ObservableObject {
             if changedChat || rules.learning != previous.learning || rules.idle != previous.idle {
                 tracker.interrupt()
                 reviewedAt = nil
-                learning = rules.learning ? Learning(tracker.episodes) : Learning([])
+                learning = rules.learning ? tracker.learning : Learning([])
             }
             if !rules.notifications && previous.notifications {
                 UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers:["session-review"])
@@ -166,14 +168,14 @@ final class Monitor: ObservableObject {
         }
     }
 
-    func feedback(_ group: Session, _ close: Bool?) {
+    func feedback(_ task: TaskSample, _ choice: ProcessChoice) {
         guard let database, rules.learning else { return }
         var next = tracker
-        guard let episode = next.label(group.id,close:close,minute:Int(Date().timeIntervalSince1970/60)) else { return }
+        guard let episode = next.record(choice,for:task,minute:Int(Date().timeIntervalSince1970/60)) else { return }
         do {
             try database.save(episode)
             tracker = next
-            learning = Learning(next.episodes)
+            learning = next.learning
             reminder = ""
             changed?()
         } catch { self.error = "Could not save feedback. \(error.localizedDescription)" }
@@ -190,6 +192,7 @@ final class Monitor: ObservableObject {
         do {
             try database?.resetLearning()
             tracker.episodes = []
+            tracker.choices = [:]
             tracker.interrupt()
             reviewedAt = nil
             learning = Learning([])
@@ -270,8 +273,9 @@ final class Monitor: ObservableObject {
         tracker.interrupt()
         reviewedAt = nil
         reminder = ""
+        tracker.choices = tracker.choices.filter { !minutes.contains($0.value.labelMinute) }
         tracker.episodes.removeAll { $0.begin <= minutes.upperBound && max($0.end,$0.labelMinute) >= minutes.lowerBound }
-        learning = rules.learning ? Learning(tracker.episodes) : Learning([])
+        learning = rules.learning ? tracker.learning : Learning([])
         events.removeAll { minutes.contains($0.0) }
         if range == nil {
             growth = Growth()
@@ -313,10 +317,11 @@ final class Monitor: ObservableObject {
         if recalculate {
             do {
                 try database?.trim(before: cutoff)
-                if let first = tracker.episodes.first, first.begin < cutoff {
+                if tracker.episodes.first.map({ $0.begin < cutoff }) == true || tracker.choices.values.contains(where:{ $0.labelMinute < cutoff }) {
+                    tracker.choices = tracker.choices.filter { $0.value.labelMinute >= cutoff }
                     if tracker.groups.contains(where: { ($0.episode ?? Int.max) < cutoff }) { tracker.interrupt() }
                     tracker.episodes.removeAll { $0.begin < cutoff }
-                    if rules.learning { learning = Learning(tracker.episodes) }
+                    if rules.learning { learning = tracker.learning }
                 }
                 let trimmed = oldest.map { $0 < cutoff } == true || events.last.map { $0.0 < cutoff } == true
                 events.removeAll { $0.0 < cutoff }
@@ -346,7 +351,8 @@ final class Monitor: ObservableObject {
                 }
                 (display, stats) = try database.publish(row, record: scheduled, budget: r.fullWh.map { $0 / Double(r.hours) },tracker:next)
                 if scheduled || initial {
-                    if rules.learning && next.episodes.count != tracker.episodes.count { learning = Learning(next.episodes) }
+                    if rules.learning && next.episodes.count != tracker.episodes.count { learning = next.learning }
+                    requestedQuits.removeAll()
                     tracker = next
                     reviewedAt = now
                     if scheduled { reviewSessions(at:now,reading:r) }

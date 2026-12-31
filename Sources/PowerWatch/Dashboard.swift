@@ -180,6 +180,10 @@ struct Dashboard: View {
                         Spacer()
                         Text("\(Int(proc.cpu))%").frame(width: 80, alignment: .trailing)
                         Text("\(proc.mib) MiB").frame(width: 92, alignment: .trailing)
+                        if let task = r.tasks.first(where:{ String($0.pid) == proc.pid }),
+                           let group = model.tracker.groups.first(where:{ $0.members.contains { $0.id == task.id } }) {
+                            ProcessActions(model:model,task:task,locked:group.protected)
+                        }
                     }.monospacedDigit()
                 }
             }

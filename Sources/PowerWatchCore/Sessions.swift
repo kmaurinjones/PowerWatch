@@ -75,7 +75,7 @@ package struct Session: Identifiable {
     package var reason = "Waiting for two continuous checks."
     package var kind = WorkState.unknown
     package var episode: Int?
-    package var decision: Bool?
+    package var kept = false
     package var protected = false
     package var chats = [Conversation]()
     package var costs: CostSplit?
@@ -84,7 +84,7 @@ package struct Session: Identifiable {
         chats.compactMap(\.title).joined(separator:"\n")
     }
     var chatSignals = [Double]()
-    package var candidate: Bool { kind == .review && !protected && decision != false }
+    package var candidate: Bool { kind == .review && !protected && !kept }
     package var duration: String {
         let (hours, minutes) = quiet.quotientAndRemainder(dividingBy:60)
         return hours == 0 ? "\(minutes) min" : "\(hours)h \(minutes)m"
@@ -115,6 +115,8 @@ package struct SessionTracker {
     package private(set) var servers = [ServerSummary]()
     private var minute: Int?
     package var episodes = [Episode]()
+    package var choices = [Int64:Episode]()
+    package var learning: Learning { Learning(episodes,choices:choices) }
     package var protected = Set<Int64>()
     package private(set) var changes = [Episode]()
 
@@ -126,7 +128,6 @@ package struct SessionTracker {
         groups[index].kind = group.protected ? .unknown : .protected
         groups[index].reason = group.protected ? "Waiting for the next scheduled check." : "Excluded from review and cleanup for this launch."
         groups[index].episode = nil
-        groups[index].decision = nil
         groups[index].quiet = 0
         groups[index].checks = 0
     }
@@ -238,7 +239,6 @@ package struct SessionTracker {
                         (group.terminal ? "A terminal is attached. Input may be pending." : "Remote work or a wait for input can be invisible.")
                     if group.developer && group.quiet >= rules.idle && !group.protected && rules.learning {
                         group.episode = old.episode ?? now
-                        group.decision = old.decision
                     }
                 }
             } else if old != nil && continuous {
@@ -254,6 +254,7 @@ package struct SessionTracker {
                group.terminal == old.terminal, old.members.map(\.id) == members.map(\.id) {
                 group.savePoint = false
             }
+            group.kept = members.contains { choices[$0.id]?.choice == .keep }
             if group.protected {
                 group.kind = .protected
                 group.reason = "Excluded from review and cleanup. Protection applies to this launch only."
@@ -287,13 +288,25 @@ package struct SessionTracker {
         return total >= (pressure >= 2 ? rules.total/2 : rules.total) ? total : nil
     }
 
-    package mutating func label(_ id: Int64, close: Bool?, minute: Int) -> Episode? {
-        guard let i = groups.firstIndex(where: { $0.id == id }), let begin = groups[i].episode,
-              !groups[i].protected, let j = episodes.lastIndex(where: { $0.key == id && $0.begin == begin }) else { return nil }
-        groups[i].decision = close
-        episodes[j].close = close
-        episodes[j].features = close == nil ? [] : groups[i].features
-        episodes[j].labelMinute = minute
-        return episodes[j]
+    package mutating func record(_ choice: ProcessChoice, for task: TaskSample, minute: Int) -> Episode? {
+        guard task.valid, task.state != "Z",
+              let i = groups.firstIndex(where: { $0.members.contains { $0.id == task.id } }),
+              !groups[i].protected else { return nil }
+        let prior = choices[task.id]?.choice
+        if prior == choice || (choice == .inspected && prior != nil) || (choice == .cancelled && prior == .keep) { return nil }
+        let group = groups[i]
+        var target = group
+        if group.id != task.id {
+            target = Session(root:task,members:[task] + group.members.filter { $0.parent == task.pid })
+            target.quiet = task.quietMinutes ?? 0
+        }
+        var row = Episode(key:task.id,begin:minute,family:task.family,duration:target.quiet)
+        row.choice = choice
+        row.features = target.features
+        row.labelMinute = minute
+        row.close = choice == .quit
+        choices[task.id] = row
+        groups[i].kept = group.members.contains { choices[$0.id]?.choice == .keep }
+        return row
     }
 }

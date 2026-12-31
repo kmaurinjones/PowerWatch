@@ -3,6 +3,12 @@
 
 PowerWatch follows [Semantic Versioning](https://semver.org/). Dates refer to builds. [Download the source](https://github.com/kmaurinjones/PowerWatch/archive/refs/heads/main.zip) and follow the [install guide](README.md#build-and-install).
 
+## 0.8.0 · 2026-12-31
+
+- **Keep or Quit** Choose beside a process or MCP server. Quit asks once and targets a single PID. Quitting a shared worker can interrupt several chats.
+- **Local learning** Cancelling Quit gives a strong hint to keep that process. Inspecting a PID and moving on gives a weak hint. Only explicit decisions advance the bar.
+- **Lock a group** The lock replaces Protect. It blocks Quit and excludes that launch and its children from cleanup suggestions.
+
 ## 0.7.0 · 2026-12-31
 
 - **CPU and memory breakdown** Expand a conversation to see the cost of its worker and children. Shared workers and helpers with no clear owner have separate totals.
