@@ -17,6 +17,7 @@ package struct Episode: Codable, Equatable {
 
 package struct PreferenceFit {
     package let size: Int, correct: Int, baseline: Int, falsePositives: Int, keeps: Int
+    package static let inputs = ["Intercept","Quiet time","Footprint","Terminal attached","Child count","Recent chat activity","Last speaker","Turn finished"]
     package let weights: [Double]
     package var passes: Bool {
         size >= 20 && keeps >= 5 && size-keeps >= 5 && falsePositives*10 <= keeps && correct > baseline
@@ -35,13 +36,13 @@ package struct PreferenceFit {
         let train = labels.filter { $0.labelMinute < cutoff && !held.contains($0.key) }
         let positives = train.filter { $0.close == true }.count
         guard positives >= 8 && train.count - positives >= 8 else { return nil }
-        var w = Array(repeating: 0.0, count: 5)
+        var w = Array(repeating: 0.0, count: Self.inputs.count)
         for _ in 0..<120 {
             var gradient = w.map { -0.02 * $0 }
             gradient[0] = 0
             for row in train {
                 let delta = ((row.close == true ? 1.0 : 0.0) - Self.score(w,row.features)) / Double(train.count)
-                for i in w.indices { gradient[i] += delta * row.features[i] }
+                for i in row.features.indices { gradient[i] += delta * row.features[i] }
             }
             for i in w.indices { w[i] += 0.45 * gradient[i] }
         }
@@ -76,7 +77,7 @@ package struct Learning {
     }
     package init(_ episodes: [Episode]) {
         count = episodes.count
-        let decisions = episodes.filter { $0.close != nil && $0.features.count == 5 }.sorted { $0.labelMinute < $1.labelMinute }
+        let decisions = episodes.filter { $0.close != nil && [5,PreferenceFit.inputs.count].contains($0.features.count) }.sorted { $0.labelMinute < $1.labelMinute }
         labels = decisions.count
         keeps = decisions.filter { $0.close == false }.count
         fit = count >= 200 ? PreferenceFit(decisions) : nil

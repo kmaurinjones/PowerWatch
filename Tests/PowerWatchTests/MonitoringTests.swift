@@ -656,6 +656,7 @@ extension MonitoringTests {
                 row.features = [1,0.25,row.close == true ? 3.0 : 0.1,0,0]
                 row.labelMinute = i
             }
+            if i < 300 && i.isMultiple(of:3) { row.features += [0.25,1,0] }
             return row
         }
         XCTAssertEqual(Learning([]).level,1)
@@ -677,5 +678,94 @@ extension MonitoringTests {
             repeated[i].close = i.isMultiple(of:2)
         }
         XCTAssertNil(Learning(repeated).fit)
+    }
+}
+
+extension MonitoringTests {
+    func testConversationParsesSpeakersWithoutToolOrSystemText() throws {
+        let records = Data("""
+        {"type":"user","timestamp":"2026-01-01T10:00:00Z","message":{"role":"user","content":"Question"}}
+        {"type":"assistant","timestamp":"2026-01-01T10:05:00.000Z","message":{"role":"assistant","stop_reason":"end_turn","content":[{"type":"text","text":"Answer"}]}}
+        {"type":"assistant","timestamp":"2026-01-01T10:06:00Z","message":{"role":"assistant","content":[{"type":"tool_use","text":"internal"}]}}
+        {"type":"user","timestamp":"2026-01-01T10:07:00Z","message":{"role":"user","content":[{"type":"tool_result","text":"internal"}]}}
+        {"type":"user","timestamp":"2026-01-01T10:08:00Z","isMeta":true,"message":{"role":"user","content":"internal"}}
+        {"broken"
+        """.utf8)
+        var chat = Conversation(id:"local",title:"Check the queue")
+        chat.read(records,codex:false,previews:false,now:now)
+        XCTAssertEqual(chat.turn,.finished)
+        XCTAssertNil(chat.userPreview)
+        XCTAssertNil(chat.assistantPreview)
+        XCTAssertEqual(try XCTUnwrap(chat.assistant).timeIntervalSince(XCTUnwrap(chat.user)),300)
+        var preview = Conversation(id:"local",title:"Check the\nqueue")
+        preview.read(records,codex:false,previews:true,now:now)
+        XCTAssertEqual(preview.title,"Check the queue")
+        XCTAssertEqual(preview.userPreview,"Question")
+        XCTAssertEqual(preview.assistantPreview,"Answer")
+        XCTAssertNil(Conversation(id:"local",title:"https" + "://example.invalid/hidden").title)
+        let rules = try JSONDecoder().decode(SessionRules.self,from:Data("""
+        {"idle":30,"review":120,"minimum":250,"total":1024,"repeatHours":4,"learning":true,"reminders":true,"notifications":false}
+        """.utf8))
+        XCTAssertNil(rules.chatPreviews)
+        XCTAssertEqual(rules,SessionRules())
+    }
+
+    func testCodexTurnPreventsQuietReviewUntilCompletion() {
+        let records = Data("""
+        {"timestamp":"2026-01-01T10:00:00Z","type":"event_msg","payload":{"type":"task_started"}}
+        {"timestamp":"2026-01-01T10:00:01Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Question"}]}}
+        {"timestamp":"2026-01-01T10:10:00Z","type":"response_item","payload":{"type":"message","role":"assistant","phase":"commentary","content":[{"type":"output_text","text":"Progress"}]}}
+        """.utf8)
+        var chat = Conversation(id:"fixture",title:"Pending")
+        chat.read(records,codex:true,previews:true,now:now)
+        XCTAssertEqual(chat.userPreview,"Question")
+        XCTAssertEqual(chat.assistantPreview,"Progress")
+        XCTAssertEqual(chat.turn,.working)
+        var t = SessionTracker()
+        for m in stride(from:0,through:150,by:5) {
+            t.observe([task()],minute:m,interval:5,rules:SessionRules(),record:true,conversations:[task().id:[chat]])
+        }
+        XCTAssertTrue(t.episodes.isEmpty)
+        XCTAssertFalse(t.groups[0].candidate)
+        XCTAssertEqual(t.groups[0].kind,.waiting)
+        var complete = Conversation(id:"fixture",title:"Pending")
+        complete.read(Data("""
+        {"timestamp":"2026-01-01T10:12:00Z","type":"event_msg","payload":{"type":"task_complete"}}
+        """.utf8),codex:true,previews:false,now:now)
+        XCTAssertEqual(complete.turn,.finished)
+    }
+
+    func testChatSignalsStayNumericAndSharedWorkersDoNotDoubleCount() throws {
+        let root = task(), child = task(12,parent:10)
+        var chat = Conversation(id:"sensitive-key",title:"Sensitive title")
+        chat.assistant = Date(timeIntervalSince1970:50*60)
+        chat.turn = .finished
+        chat.assistantPreview = "Sensitive reply"
+        var t = SessionTracker()
+        for m in stride(from:60,through:90,by:5) {
+            t.observe([root,child],minute:m,interval:5,rules:SessionRules(),record:true,conversations:[child.id:[chat]])
+        }
+        let g = try XCTUnwrap(t.groups.first)
+        XCTAssertEqual(g.chatLabel,chat.title)
+        XCTAssertEqual(g.features.count,PreferenceFit.inputs.count)
+        XCTAssertEqual(g.features.last,1)
+        let row = try XCTUnwrap(t.label(root.id,close:false,minute:90))
+        let encoded = String(decoding:try JSONEncoder().encode(row),as:UTF8.self)
+        for privateText in ["Sensitive title","Sensitive reply","sensitive-key"] {
+            XCTAssertFalse(encoded.contains(privateText))
+            XCTAssertFalse(g.prompt(cleanup:true,date:now).contains(privateText))
+            XCTAssertFalse(g.evidence.contains(privateText))
+        }
+        chat.user = Date(timeIntervalSince1970:93*60)
+        t.observe([root,child],minute:95,interval:5,rules:SessionRules(),record:true,conversations:[child.id:[chat]])
+        XCTAssertTrue(t.episodes[0].resumed)
+        XCTAssertEqual(t.groups[0].quiet,0)
+        let other = Conversation(id:"other",title:"Older")
+        t.observe([root,child],minute:100,interval:5,rules:SessionRules(),record:true,conversations:[child.id:[chat,other],root.id:[chat]])
+        XCTAssertEqual(t.groups[0].memory,600)
+        XCTAssertEqual(t.groups[0].chats.count,2)
+        XCTAssertEqual(t.groups[0].chatLabel,chat.title)
+        XCTAssertEqual(t.groups[0].features.count,5)
+        XCTAssertFalse(t.groups[0].candidate)
     }
 }

@@ -41,6 +41,7 @@ final class Monitor: ObservableObject {
     var changed: (() -> Void)?
     private(set) var sleeping = false
     private var lastCounters: ProcessCounters?
+    private var conversations = ConversationReader()
     private var lastSample = Reading()
     private var alerts = Alerts()
     private var budget: UsageBudget
@@ -140,7 +141,9 @@ final class Monitor: ObservableObject {
     func saveRules(previous: SessionRules) {
         do {
             store.set(try JSONEncoder().encode(rules), forKey:"sessionRules")
-            if rules.learning != previous.learning || rules.idle != previous.idle {
+            let changedChat = rules.chatLabels != previous.chatLabels || rules.chatTimes != previous.chatTimes || rules.chatPreviews != previous.chatPreviews
+            if changedChat { conversations = ConversationReader() }
+            if changedChat || rules.learning != previous.learning || rules.idle != previous.idle {
                 tracker.interrupt()
                 reviewedAt = nil
                 learning = rules.learning ? Learning(tracker.episodes) : Learning([])
@@ -338,7 +341,8 @@ final class Monitor: ObservableObject {
                 var next = tracker
                 let initial = requested && reviewedAt == nil
                 if scheduled || initial {
-                    next.observe(r.tasks,minute:minute,interval:prefs.interval,rules:rules,record:scheduled)
+                    let chats = conversations.scan(r.tasks,rules:rules,now:now)
+                    next.observe(r.tasks,minute:minute,interval:prefs.interval,rules:rules,record:scheduled,conversations:chats)
                 }
                 (display, stats) = try database.publish(row, record: scheduled, budget: r.fullWh.map { $0 / Double(r.hours) },tracker:next)
                 if scheduled || initial {
