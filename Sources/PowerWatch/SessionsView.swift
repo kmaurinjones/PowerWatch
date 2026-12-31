@@ -19,6 +19,7 @@ struct SessionsView: View {
     @State private var filter = "Development"
     @State private var selected: Int64?
     @State private var showLearning = false
+    @State private var showServers = false
     @State private var reviewing = false
     @State private var skipped = Set<Int64>()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -94,6 +95,10 @@ struct SessionsView: View {
         return VStack(alignment:.leading,spacing:12) {
             HStack {
                 Text("Processes").font(.title2.bold())
+                let repeats = model.tracker.servers.filter { $0.repeats > 0 }.count
+                Button(repeats == 0 ? "MCP servers" : "MCP servers · \(repeats) repeated \(repeats == 1 ? "tool" : "tools")") { showServers = true }
+                    .help("See which local tool servers are running across all groups. Repeated tools have multiple matching launches from a single parent.")
+                    .sheet(isPresented:$showServers) { ServerInspector(model:model,scope:nil) }
                 Spacer()
                 if let date = model.reviewedAt {
                     Text("Checked \(date.formatted(date:.omitted,time:.standard))  ·  every \(model.prefs.interval) min")
@@ -229,6 +234,9 @@ private struct SessionDetail: View {
                 Text("\(group.cpu,specifier:"%.1f")% CPU  ·  Read \(bytes(group.read))  ·  Wrote \(bytes(group.written))  ·  Net \(group.network.map(bytes) ?? "—")")
                     .font(.callout).foregroundStyle(.secondary).monospacedDigit()
                     .help("CPU per core across the tree. Transfers are changes since a comparable scan. A dash means network activity was not measurable. The first check has no transfer baseline.")
+                if let split = group.costs {
+                    ResourceBreakdown(model:model,group:group,split:split)
+                }
                 if group.episode != nil && model.rules.learning { decisions }
                 history
                 tree
@@ -246,11 +254,11 @@ private struct SessionDetail: View {
 
     private var conversations: some View {
         let count = group.chats.count
-        let label = count == 1 ? "Conversation" : "\(count) conversations · Shared footprint"
+        let label = count == 1 ? "Conversation" : "\(count) conversations · Worker costs"
         return DisclosureGroup(isExpanded:$showChats) {
             VStack(alignment:.leading,spacing:8) {
                 if count > 1 {
-                    Text("CPU and memory belong to this group. The title above uses the most recent available message time among named chats.")
+                    Text("Each worker with a single linked chat gets its own total. When several chats share a worker, PowerWatch keeps that cost together.")
                         .font(.callout).foregroundStyle(.secondary)
                 }
                 ForEach(group.chats) { chat in
@@ -261,6 +269,14 @@ private struct SessionDetail: View {
                         Spacer()
                         Text("PID \(String(chat.pid))").font(.caption).foregroundStyle(.secondary)
                             .help("This process has a matching session record or an open conversation file. One process can host multiple chats.")
+                    }
+                    if let cost = group.costs?.dedicated[chat.pid] {
+                        Text("\(cost.totals)  ·  \(cost.tasks.count) PIDs").font(.callout).monospacedDigit()
+                            .help("This worker and its children, excluding other chat workers. This estimate is not a promise of memory savings.")
+                    } else {
+                        let linked = group.chats.filter { $0.pid == chat.pid }.count
+                        Text("Shared worker · \(linked) chats · Per-chat cost unavailable").font(.callout).foregroundStyle(.secondary)
+                            .help("This worker handles several chats. The shared cost appears once in the breakdown. No equal split is assumed.")
                     }
                     if model.rules.chatTimes != false {
                         Text(chat.turn.rawValue).font(.callout).foregroundStyle(chat.pending ? Color.blue : .secondary)
@@ -400,13 +416,13 @@ private struct SessionDetail: View {
                         Text("\(depth > 0 ? "↳ " : "")\(task.name)  #\(String(task.pid))")
                             .padding(.leading,CGFloat(min(6,depth)*9)).lineLimit(1)
                         Spacer()
-                        Text("\(task.cpu,specifier:"%.1f")%")
+                        Text("\(task.measuredCPU,specifier:"%.1f")%")
                         Text(task.quietMinutes.map { $0 == 0 ? "Busy" : "\($0)m quiet" } ?? "—")
                             .foregroundStyle(.secondary)
                             .help("Quiet time for this PID alone. A dash means there is no comparable previous reading.")
                         Text(task.valid ? "\(task.memory) MiB" : "—").frame(width:80,alignment:.trailing)
                     }.font(.callout).monospacedDigit()
-                        .help("Parent PID \(task.parent). \(task.terminal ? "Terminal attached." : "No terminal seen.") State \(task.state) · R running, S sleeping, I idle, T stopped, U blocked, Z exited. CPU is a recent per-core reading. Memory is this process’s footprint.")
+                        .help("Parent PID \(task.parent). \(task.terminal ? "Terminal attached." : "No terminal seen.") State \(task.state) · R running, S sleeping, I idle, T stopped, U blocked, Z exited. CPU uses interval averages when available and the current reading otherwise. Memory is this process’s footprint.")
                 }
             }
         }.help("Expand to inspect the parent and each descendant. Processes are counted once. A quiet parent may be waiting on an active child.")
@@ -427,7 +443,7 @@ struct SessionSettings: View {
                 Toggle("Show short message previews",isOn:Binding(get:{ model.rules.chatPreviews == true },set:{ model.rules.chatPreviews = $0 }))
                     .help("Off by default. Expanded chats can show up to 160 characters per speaker, including private text. Avoid enabling this while sharing your screen.")
             }
-            Text("Titles and snippets stay on this Mac, outside history, reports and copied prompts. Shared workers show one memory total. Changing these options restarts observation at the next check.")
+            Text("Titles and snippets stay on this Mac, outside history, reports and copied prompts. Expand a conversation to see its worker cost when available. Changing these options restarts observation at the next check.")
                 .foregroundStyle(.secondary)
         }
         Section("Quiet time") {

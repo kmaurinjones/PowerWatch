@@ -1,6 +1,6 @@
 # PowerWatch product requirements
 
-**Source release 0.6.0 · macOS 14 and later · MIT**
+**Source release 0.7.0 · macOS 14 and later · MIT**
 
 ## Why people need this
 
@@ -15,6 +15,10 @@ See [How PowerWatch learns](Learning.md) for the in-app guide’s examples, limi
 Group processes owned by the current user under the outermost recognized development ancestor. Inspect CPU, memory footprint, observed disk and network transfers, terminal attachment and child activity at the existing sampling cadence. Show other user processes in All. A launch is identified by PID and start time. Store a hash of that pair, numeric tree changes and hourly checkpoints in SQLite. Keep seven days of detail, then aggregate older points hourly within normal retention. Range pruning removes overlapping hours and episodes. Never save arguments, endpoints or private session identifiers.
 
 Show a matched Claude Code or Codex title beside the tool and PID. Check Claude records against launch time and Codex transcripts against the worker’s open files. For shared groups, show a chat count, the most recent available named conversation and one combined footprint. Never guess ownership from a working directory. Show available speaker timestamps and turn state, with short previews off by default. Keep titles, chat IDs, transcript paths and message text out of SQLite, reports and clipboard prompts. A new message interrupts quiet time. A pending turn prevents a cleanup recommendation.
+
+Attribute each visible process once to the closest conversation worker. Show separate totals for workers with one linked chat, the app and shared workers, and helpers without a verified owner. Never divide a worker’s footprint by the number of conversations. Use the same CPU interval as the group and mark partial memory totals.
+
+Identify local MCP tools from launch commands during the existing scan. Show a cross-group inventory and a view limited to the selected tree. Count a recognized launcher and direct matching server child together. Flag additional copies of a matching command under the same parent for review. Show process IDs, launch times, activity, launcher overhead and client-specific checks. Do not persist arguments or comparison keys. Investigation requests must be read-only, omit raw arguments and avoid recommending termination based on a repeated launch.
 
 A quiet parent with busy children is waiting. A changed tree, unknown counters, sleep or interrupted sampling breaks continuity. A zombie already exited. Default to a 30-minute idle threshold, 120 minutes before review and 250 MiB minimum tree footprint. Remind in the menu at a combined 1,024 MiB, halved under memory pressure, up to once every four hours. OS notifications require opt-in. Never close a process. Protection excludes the current launch. Keep excludes this quiet episode. Clipboard investigation and cleanup stay separate.
 

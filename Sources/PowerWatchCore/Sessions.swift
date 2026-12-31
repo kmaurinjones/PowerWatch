@@ -13,6 +13,9 @@ package struct TaskSample: Identifiable {
     package let terminal: Bool, memory: Int, cpu: Double, seconds: Double, read: Int, written: Int, network: Int?
     package let id: Int64
     package var quietMinutes: Int?
+    package var intervalCPU: Double?
+    package var measuredCPU: Double { intervalCPU ?? cpu }
+    package var server: ServerCommand?
     package static func family(_ name: String, arguments: Substring) -> String {
         let n = name.lowercased()
         let command = arguments.split(separator:" ").prefix(8)
@@ -75,6 +78,7 @@ package struct Session: Identifiable {
     package var decision: Bool?
     package var protected = false
     package var chats = [Conversation]()
+    package var costs: CostSplit?
     package var chatLabel: String? { chats.compactMap(\.title).first }
     package var chatTooltip: String {
         chats.compactMap(\.title).joined(separator:"\n")
@@ -108,6 +112,7 @@ package struct Session: Identifiable {
 package struct SessionTracker {
     package init() {}
     package private(set) var groups = [Session]()
+    package private(set) var servers = [ServerSummary]()
     private var minute: Int?
     package var episodes = [Episode]()
     package var protected = Set<Int64>()
@@ -129,6 +134,7 @@ package struct SessionTracker {
     package mutating func interrupt() {
         minute = nil
         groups = []
+        servers = []
         changes = []
     }
 
@@ -196,7 +202,8 @@ package struct SessionTracker {
                       !old.chats.contains(where:\.pending), Set(old.chats.map(\.id)) == seenChats, old.members.map(\.id) == members.map(\.id) {
                 group.cpu = 0
                 var reset = false, childBusy = false, rootBusy = false, net = 0, networkSeen = false
-                for (p, before) in zip(members,old.members) {
+                for i in members.indices {
+                    let p = members[i], before = old.members[i]
                     let cpu = 100 * (p.seconds-before.seconds) / Double(elapsed*60)
                     let read = p.read-before.read, written = p.written-before.written
                     let bytes = (p.network ?? 0) - (before.network ?? 0)
@@ -205,6 +212,7 @@ package struct SessionTracker {
                     if p.quietMinutes == 0 {
                         if p.pid == pid { rootBusy = true } else { childBusy = true }
                     }
+                    group.members[i].intervalCPU = max(0,cpu)
                     group.cpu += max(0,cpu)
                     group.read += max(0,read)
                     group.written += max(0,written)
@@ -263,9 +271,13 @@ package struct SessionTracker {
                     changes.append(episode)
                 }
             }
+            if !group.chats.isEmpty || group.family == "Codex" || group.family == "Claude" || members.contains(where: { $0.server != nil }) {
+                group.costs = CostSplit(group)
+            }
             next.append(group)
         }
         groups = next
+        servers = ServerSummary.summarize(next.flatMap { $0.costs?.servers ?? [] })
         minute = now
     }
 

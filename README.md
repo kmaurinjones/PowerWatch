@@ -102,6 +102,22 @@ For Claude Code and Codex, hover over a truncated title or expand **Conversation
 
 By default, feedback unlocks after 30 quiet minutes. A group qualifies for review after two quiet hours if its footprint reaches 250 MiB. Adjust these thresholds in **Settings → Processes**.
 
+### Which chat is using memory?
+
+Expand **CPU and memory breakdown**. Each process counts once. If a worker has one linked chat, that conversation shows the worker and its children. A nested chat worker gets its own total. If several chats share a worker, PowerWatch keeps its cost under **Shared**. **Helpers** covers processes it cannot assign to one chat. A dash means there is no separate measurement.
+
+### Why are there so many MCP processes?
+
+Open **Processes → MCP servers** for all groups, or click the MCP row in one group. MCP servers connect an app to tools. Some apps start a separate connection for each chat. A package manager can also stay open alongside each server. Eight launches can therefore appear as sixteen process IDs.
+
+**Repeated tools** highlights matching launch commands under the same parent. Projects and connections can still differ. The memory shown here is already included in the process totals. It won’t necessarily be released if you close a chat.
+
+1. Compare parent IDs and start times. Check whether several tools started together.
+2. Check whether you enabled the same tool globally and through a plugin. For occasional tools, consider enabling the server only in trusted projects that need it. Codex supports a project-level MCP configuration. If launchers account for much of the footprint, check whether the server supports running its installed executable directly.
+3. Use **Copy investigation** for a read-only handoff. Compare the totals again after a planned restart, once active work is saved.
+
+PowerWatch recognizes common local launch commands. Remote servers, custom wrappers and hidden arguments may be missing. Detection runs during scheduled checks. PowerWatch never edits client settings or stops servers.
+
 ### How PowerWatch learns
 
 Both models run on your Mac. No AI account is required.
