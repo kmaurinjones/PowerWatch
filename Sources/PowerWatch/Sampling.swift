@@ -66,10 +66,13 @@ func sample() -> Reading {
         }
         let start = known ? Int64(info.pbi_start_tvsec * 1_000_000 + info.pbi_start_tvusec) : 0
         let time = usage.ri_user_time + usage.ri_system_time + usage.ri_child_user_time + usage.ri_child_system_time
-        r.tasks.append(TaskSample(pid:Int(pid), parent:parent, start:start, name:name,
-            family:TaskSample.family(name, arguments:f[8]), state:String(state), terminal:f[6] != "??",
+        let server = ServerCommand.detect(name,f[8])
+        var task = TaskSample(pid:Int(pid), parent:parent, start:start, name:name,
+            family:server == nil ? TaskSample.family(name, arguments:f[8]) : "MCP", state:String(state), terminal:f[6] != "??",
             memory:Int(usage.ri_phys_footprint / 1_048_576), cpu:cpu, seconds:valid ? Double(time)*tick : -1,
-            read:Int(usage.ri_diskio_bytesread), written:Int(usage.ri_diskio_byteswritten), network:network[Int(pid)]))
+            read:Int(usage.ri_diskio_bytesread), written:Int(usage.ri_diskio_byteswritten), network:network[Int(pid)])
+        task.server = server
+        r.tasks.append(task)
     }
     r.readProcesses(rankings, excluding: [])
     r.cpu = r.top.reduce(0) { $0 + $1.cpu } / Double(ProcessInfo.processInfo.activeProcessorCount)

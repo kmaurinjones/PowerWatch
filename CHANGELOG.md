@@ -3,6 +3,12 @@
 
 PowerWatch follows [Semantic Versioning](https://semver.org/). Dates refer to builds. [Download the source](https://github.com/kmaurinjones/PowerWatch/archive/refs/heads/main.zip) and follow the [install guide](README.md#build-and-install).
 
+## 0.7.0 · 2026-12-31
+
+- **CPU and memory breakdown** Expand a conversation to see the cost of its worker and children. Shared workers and helpers with no clear owner have separate totals.
+- **MCP servers** See how many times each local tool started, which app launched it and how much memory its launchers use. Filter for repeated commands or inspect one process group.
+- **Investigate safely** Copy a read-only request to check why a tool started several times. PowerWatch never stops a server or changes your settings.
+
 ## 0.6.0 · 2026-12-31
 
 - **Find a conversation** Search Processes by Claude Code or Codex chat title. Hover for full names or expand a group for message times and status. Some workers have no matching local record.

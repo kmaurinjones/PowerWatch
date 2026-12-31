@@ -769,3 +769,94 @@ extension MonitoringTests {
         XCTAssertFalse(t.groups[0].candidate)
     }
 }
+
+extension MonitoringTests {
+    func testCostSplitUsesNearestWorkerAndReconcilesCPU() throws {
+        var tracker = SessionTracker()
+        var a = Conversation(id:"one",title:"A")
+        var b = Conversation(id:"two",title:"B")
+        a.pid = 12
+        b.pid = 14
+        let root = task(), worker = task(12,parent:10), nested = task(14,parent:12)
+        let mapping = [worker.id:[a],nested.id:[b]]
+        for m in [0,1] {
+            let rows = [root,task(11,parent:10),worker,task(13,parent:12,cpu:Double(m)*6),nested,task(15,parent:14,cpu:Double(m)*3)]
+            tracker.observe(rows,minute:m,interval:1,rules:SessionRules(),record:true,conversations:mapping)
+        }
+        let group = try XCTUnwrap(tracker.groups.first)
+        let split = try XCTUnwrap(group.costs)
+        XCTAssertEqual(split.shared.tasks.map(\.pid),[10])
+        XCTAssertEqual(split.helpers.tasks.map(\.pid),[11])
+        XCTAssertEqual(split.dedicated[12]?.tasks.map(\.pid),[12,13])
+        XCTAssertEqual(split.dedicated[14]?.tasks.map(\.pid),[14,15])
+        XCTAssertEqual(split.dedicated[12]?.cpu,10)
+        XCTAssertEqual(split.dedicated[14]?.cpu,5)
+        XCTAssertEqual(group.memory,split.shared.memory+split.helpers.memory+split.workers.memory)
+        XCTAssertEqual(group.cpu,split.shared.cpu+split.helpers.cpu+split.workers.cpu,accuracy:0.0001)
+    }
+
+    func testCostSplitNeverDividesSharedWorkerOrAssignsMissingCounters() throws {
+        var tracker = SessionTracker()
+        var chats = (1...8).map { Conversation(id:String($0),title:"Private title") }
+        for i in chats.indices { chats[i].pid = 11 }
+        let worker = task(11,parent:10)
+        tracker.observe([task(),worker,task(12,parent:11,cpu:-1)],minute:1,interval:1,rules:SessionRules(),
+                        record:true,conversations:[worker.id:chats])
+        let split = try XCTUnwrap(tracker.groups.first?.costs)
+        XCTAssertTrue(split.dedicated.isEmpty)
+        XCTAssertTrue(split.workers.tasks.isEmpty)
+        XCTAssertEqual(split.shared.memory,600)
+        XCTAssertEqual(split.helpers.tasks.map(\.pid),[12])
+        XCTAssertTrue(split.helpers.partial)
+    }
+
+    func testMCPLaunchCountsPrivacyAndBoundaries() throws {
+        var rows = [task(),task(11,parent:10)]
+        for (pid,parent,command) in [
+            (20,10,"npm exec @playwright/mcp@latest --browser webkit"),
+            (21,20,"node /local/private/.bin/playwright-mcp --browser webkit"),
+            (22,10,"npm exec @playwright/mcp@latest --browser webkit"),
+            (23,22,"node /local/private/.bin/playwright-mcp --browser webkit"),
+            (24,10,"npm exec @playwright/mcp@latest --browser chromium"),
+            (25,11,"npm exec @playwright/mcp@latest --browser webkit"),
+            (26,11,"node /local/private/rem.mjs mcp")
+        ] {
+            var p = task(pid,parent:parent,start:Int64(pid)*1000,memory:20)
+            p.server = try XCTUnwrap(ServerCommand.detect("node",command[...]))
+            rows.append(p)
+        }
+        var t = SessionTracker()
+        t.observe(rows.reversed(),minute:1,interval:1,rules:SessionRules(),record:true)
+        t.observe(rows,minute:6,interval:5,rules:SessionRules(),record:true)
+        let tool = try XCTUnwrap(t.servers.first)
+        XCTAssertEqual(tool.id,"Playwright")
+        XCTAssertEqual(tool.launches.count,4)
+        XCTAssertEqual(tool.parents,2)
+        XCTAssertEqual(tool.repeats,1)
+        XCTAssertEqual(tool.cost.tasks.count,6)
+        XCTAssertEqual(tool.cost.memory,120)
+        XCTAssertEqual(tool.launcherCost.memory,40)
+        XCTAssertEqual(tool.repeatedIDs,[rows[4].id])
+        XCTAssertEqual(tool.launches.first?.quiet,5)
+        XCTAssertEqual(t.servers.count,2)
+        XCTAssertTrue(tool.investigation.contains("Investigate only"))
+        XCTAssertFalse(tool.investigation.contains("webkit"))
+        XCTAssertFalse(tool.investigation.contains("private"))
+        XCTAssertFalse(tool.investigation.contains("Playwright"))
+        t.observe([task()],minute:11,interval:5,rules:SessionRules(),record:true)
+        XCTAssertTrue(t.servers.isEmpty)
+        t.interrupt()
+        XCTAssertTrue(t.servers.isEmpty)
+    }
+
+    func testMCPDetectionIgnoresUnrelatedArguments() {
+        XCTAssertNil(ServerCommand.detect("codex","codex app-server --plugin-mcp-launch-cwd /tmp"))
+        XCTAssertNil(ServerCommand.detect("node","node app.js --folder /tmp/mcp-server"))
+        XCTAssertNil(ServerCommand.detect("zsh","zsh -c echo chrome-devtools-mcp"))
+        XCTAssertEqual(ServerCommand.detect("node","npm exec chrome-devtools-mcp@latest --isolated")?.name,"Chrome DevTools")
+        XCTAssertEqual(ServerCommand.detect("node","chrome-devtools-mcp")?.name,"Chrome DevTools")
+        XCTAssertEqual(ServerCommand.detect("node","node /tmp/node_modules/@modelcontextprotocol/server-filesystem/dist/index.js")?.name,"server-filesystem")
+        XCTAssertEqual(ServerCommand.detect("node","node /tmp/claude-artifacts.mjs")?.name,"Claude Artifacts")
+        XCTAssertEqual(ServerCommand.detect("python","python -m mcp-server-time")?.name,"mcp-server-time")
+    }
+}
