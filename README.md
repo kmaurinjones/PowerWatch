@@ -15,6 +15,7 @@
   <a href="https://github.com/kmaurinjones/PowerWatch/archive/refs/heads/main.zip"><strong>Download source ZIP</strong></a> &nbsp; · &nbsp;
   <a href="#build-and-install">Install</a> &nbsp; · &nbsp;
   <a href="#read-the-chart">Read the chart</a> &nbsp; · &nbsp;
+  <a href="#processes-and-learning">Processes &amp; learning</a> &nbsp; · &nbsp;
   <a href="CHANGELOG.md">Changelog</a> &nbsp; · &nbsp;
   <a href="#privacy">Privacy</a> &nbsp; · &nbsp;
   <a href="#contribute">Contribute</a>
@@ -87,15 +88,41 @@ For a long compile, set a higher warning threshold for five hours under **Tempor
 2. Use Activity Monitor or the explained commands under **AI reports → Local checks**. The Copy buttons never run those commands.
 3. After making a change, click **Refresh**. Compare power, CPU, pressure, swap and the largest resident set under similar conditions. **End comparison** discards the baseline.
 
-**Processes** groups development tools with their child processes. Search by name or PID. Expand a tree to compare the parent’s quiet time with its children’s activity. **Protect** excludes the launch from cleanup. **Copy investigation** asks for read-only inspection. PowerWatch never terminates your work.
-
-After 30 quiet minutes, rate a development session **Keep**, **Would close** or **Unsure**. The first two teach a local model equally. Neither closes anything. Review starts at two hours and 250 MiB by default. Adjust this under **Settings → Processes**.
-
-The progress bar measures collected examples. **Learning details** shows how the model did on separate launches. PowerWatch uses general rules until personal recommendations outperform those rules. [How PowerWatch learns](docs/Learning.md) explains the two estimates, shows an example and links to the Swift code.
-
 **Copy cleanup prompt** copies the displayed snapshot and its timestamp. Only Refresh and scheduled checks update the rankings. It includes process names and IDs and asks your assistant to stop only verified stale jobs. Review it before pasting. An agent receiving that prompt can make real changes.
 
-### What does PowerWatch itself use?
+## Processes and learning
+
+A quiet parent process can still have busy children. In this capture, the selected Claude group has **60 descendants**. PowerWatch detected activity in the tree and recommends keeping the group running.
+
+![PowerWatch Processes showing an active Claude group using 2,988 MiB, with CPU and memory history and cleanup disabled](docs/processes.png)
+
+Search **Processes** by name or process ID (PID). Expand **Process tree** to see which child is busy. **Protect** keeps that launch out of cleanup suggestions. **Copy investigation** asks an assistant to inspect it without making changes. PowerWatch never closes your processes.
+
+By default, feedback unlocks after 30 quiet minutes. A group qualifies for review after two quiet hours if its footprint reaches 250 MiB. Adjust these thresholds in **Settings → Processes**.
+
+### How PowerWatch learns
+
+Both models run on your Mac. No AI account is required.
+
+- **Will work resume?** Survival analysis looks at groups that stayed quiet this long and estimates how often they became active again within two hours.
+- **Would you keep it?** Logistic regression learns from **Keep** and **Would close**, weighing quiet time, memory, terminal attachment and child count. Both answers count equally. Choose **Unsure** to skip.
+
+<table>
+  <tr>
+    <th>How it works</th>
+    <th>Progress and checks</th>
+  </tr>
+  <tr>
+    <td width="50%"><a href="docs/learning.png"><img src="docs/learning.png" alt="Learning details explaining the two estimates with a development server example"></a></td>
+    <td width="50%"><a href="docs/learning-progress.png"><img src="docs/learning-progress.png" alt="Learning progress at Level 1, Observing, with the five milestones and general rules in use"></a></td>
+  </tr>
+</table>
+
+These screenshots show **Learning details** before the first rating. The bar tracks examples collected. Personalized advice appears only after the model beats simple rules on separate launches and passes a false-alarm check.
+
+[Read the full learning guide](docs/Learning.md) for a worked example, the exact checks and links to the Swift code.
+
+## What does PowerWatch itself use?
 
 **App usage** shows PowerWatch’s CPU, completed helpers’ CPU, memory footprint, disk activity, database size and estimated CPU power. Hover over a bar to compare all six at that time. Each row has its own scale.
 
