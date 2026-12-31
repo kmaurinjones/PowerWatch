@@ -1,6 +1,6 @@
 # PowerWatch product requirements
 
-**Source release 0.5.0 · macOS 14 and later · MIT**
+**Source release 0.5.1 · macOS 14 and later · MIT**
 
 ## Why people need this
 
@@ -9,6 +9,8 @@ A developer starts a build, plugs into a meeting and notices the battery droppin
 PowerWatch should let someone see the drain, gather evidence and compare the effect of a change without interrupting active work. It must stay useful on a Mac with no developer tools or AI subscription. The project is free, with no analytics, ads, upsell, hosted account or automatic calls to external models by default.
 
 ## Process review and local learning
+
+See [How PowerWatch learns](Learning.md) for the in-app guide’s examples, limits and source links.
 
 Group processes owned by the current user under the outermost recognized development ancestor. Inspect CPU, memory footprint, observed disk and network transfers, terminal attachment and child activity at the existing sampling cadence. Show other user processes in All. A launch is identified by PID and start time. Store a hash of that pair, numeric tree changes and hourly checkpoints in SQLite. Keep seven days of detail, then aggregate older points hourly within normal retention. Range pruning removes overlapping hours and episodes. Never save arguments, endpoints or private session identifiers.
 

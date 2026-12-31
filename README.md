@@ -84,14 +84,14 @@ For a long compile, set a higher warning threshold for five hours under **Tempor
 ### Check whether a change helped
 
 1. Open **Activity → Start comparison**. Look at memory pressure, swap and the busiest processes. One fully occupied CPU core reads as 100%.
-2. Use Activity Monitor or the explained commands under **AI diagnostics → Local checks**. The Copy buttons never run those commands.
+2. Use Activity Monitor or the explained commands under **AI reports → Local checks**. The Copy buttons never run those commands.
 3. After making a change, click **Refresh**. Compare power, CPU, pressure, swap and the largest resident set under similar conditions. **End comparison** discards the baseline.
 
 **Processes** groups development tools with their child processes. Search by name or PID. Expand a tree to compare the parent’s quiet time with its children’s activity. **Protect** excludes the launch from cleanup. **Copy investigation** asks for read-only inspection. PowerWatch never terminates your work.
 
 After 30 quiet minutes, rate a development session **Keep**, **Would close** or **Unsure**. The first two teach a local model equally. Neither closes anything. Review starts at two hours and 250 MiB by default. Adjust this under **Settings → Processes**.
 
-The progress bar measures collected examples. **Learning details** shows how the model did on separate launches. PowerWatch uses general rules until personal recommendations outperform those rules. Returning activity and your preferences are separate estimates.
+The progress bar measures collected examples. **Learning details** shows how the model did on separate launches. PowerWatch uses general rules until personal recommendations outperform those rules. [How PowerWatch learns](docs/Learning.md) explains the two estimates, shows an example and links to the Swift code.
 
 **Copy cleanup prompt** copies the displayed snapshot and its timestamp. Only Refresh and scheduled checks update the rankings. It includes process names and IDs and asks your assistant to stop only verified stale jobs. Review it before pasting. An agent receiving that prompt can make real changes.
 

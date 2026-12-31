@@ -3,6 +3,10 @@
 
 PowerWatch follows [Semantic Versioning](https://semver.org/). Dates refer to builds. [Download the source](https://github.com/kmaurinjones/PowerWatch/archive/refs/heads/main.zip) and follow the [install guide](README.md#build-and-install).
 
+## 0.5.1 · 2026-12-30
+
+- **How PowerWatch learns** Open Processes → Learning details for an example of how the app estimates returning activity and learns your preferences. See how it tests its guesses or open the guide on GitHub.
+
 ## 0.5.0 · 2026-12-30
 
 - **Processes** Inspect quiet time, memory history and child activity. Protect a launch or copy a request for investigation. PowerWatch never closes your work.
