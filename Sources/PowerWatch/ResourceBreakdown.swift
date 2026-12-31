@@ -87,6 +87,7 @@ struct ResourceBreakdown: View {
                     Spacer()
                     Text(p.valid ? "\(p.memory) MiB" : "—")
                     Text("\(p.measuredCPU,specifier:"%.1f")%").frame(width:54,alignment:.trailing)
+                    ProcessActions(model:model,task:p,locked:group.protected)
                 }.font(.callout).monospacedDigit()
                     .help("\(p.name) · parent PID \(p.parent). Memory and CPU for this process only. Dashes mean unavailable.")
             }
@@ -106,6 +107,7 @@ struct ServerInspector: View {
     let scope: Int64?
     @Environment(\.dismiss) private var dismiss
     @State private var selected: String?
+    @State private var inspected: TaskSample?
     @State private var repeated = false
     @State private var copied = ""
 
@@ -167,7 +169,7 @@ struct ServerInspector: View {
             }
             Divider()
             HStack {
-                Text("Repetition alone does not mean waste. PowerWatch never stops a server.").font(.callout).foregroundStyle(.secondary)
+                Text("Repeated tools can serve different clients. Quit targets one PID.").font(.callout).foregroundStyle(.secondary)
                 Spacer()
                 if let current {
                     Button(copied == current.id ? "Copied" : "Copy investigation") {
@@ -179,6 +181,13 @@ struct ServerInspector: View {
                 }
             }
         }.padding(22).frame(width:738,height:568)
+        .onChange(of:current?.id) { finishInspection() }
+        .onDisappear { finishInspection() }
+    }
+
+    private func finishInspection() {
+        if let inspected { model.feedback(inspected,.inspected) }
+        inspected = nil
     }
 
     private func detail(_ row: ServerSummary) -> some View {
@@ -208,9 +217,28 @@ struct ServerInspector: View {
                         Spacer()
                         Text(instance.cost.totals).monospacedDigit()
                     }
-                    Text(instance.cost.tasks.sorted { $0.start < $1.start }.map { "#\(String($0.pid))" }.joined(separator:" + ") + "  ·  " +
-                         (instance.quiet.map { $0 == 0 ? "Activity seen" : "\($0) min quiet" } ?? "Activity unknown"))
-                        .font(.callout).foregroundStyle(.secondary)
+                    ForEach(instance.cost.tasks.sorted { $0.start < $1.start }) { p in
+                        let locked = model.tracker.groups.first { $0.members.contains { $0.id == p.id } }?.protected ?? true
+                        HStack {
+                            Button {
+                                let open = inspected?.id == p.id
+                                finishInspection()
+                                if !open { inspected = p }
+                            } label: {
+                                Label("\(p.server?.launcher == true ? "Launcher" : "Server") #\(String(p.pid))",systemImage:inspected?.id == p.id ? "chevron.down" : "chevron.right")
+                            }.buttonStyle(.plain)
+                                .help("Inspect this PID. With learning on, moving on gives one weak Keep hint unless you made a stronger choice.")
+                            Spacer()
+                            Text(p.valid ? "\(p.memory) MiB" : "—").foregroundStyle(.secondary)
+                            ProcessActions(model:model,task:p,locked:locked)
+                        }.font(.callout)
+                        if inspected?.id == p.id {
+                            Text("\(p.name) · parent \(String(p.parent)) · \(String(format:"%.1f",p.measuredCPU))% CPU · " + (p.quietMinutes.map { $0 == 0 ? "Activity seen" : "\($0) min quiet" } ?? "Activity unknown"))
+                                .font(.callout).foregroundStyle(.secondary)
+                        }
+                    }
+                    Text(instance.quiet.map { $0 == 0 ? "Activity seen" : "\($0) min quiet" } ?? "Activity unknown")
+                        .font(.caption).foregroundStyle(.secondary)
                         .help("The shortest observed quiet time among the launcher and server. Waiting on a live connection can look idle.")
                     if instance.root.start > 0 {
                         Text("Started " + Date(timeIntervalSince1970:Double(instance.root.start)/1e6).formatted(date:.abbreviated,time:.standard))

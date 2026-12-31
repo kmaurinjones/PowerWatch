@@ -96,11 +96,13 @@ A quiet parent process can still have busy children. In this capture, the select
 
 ![PowerWatch Processes showing an active Claude group using 2,988 MiB, with CPU and memory history and cleanup disabled](docs/processes.png)
 
-Search **Processes** by chat title, process name or process ID (PID). Expand **Process tree** to see which child is busy. **Protect** keeps that launch out of cleanup suggestions. **Copy investigation** asks an assistant to inspect it without making changes. PowerWatch never closes your processes.
+Search **Processes** by chat title, process name or process ID (PID). Expand **Process tree** to see which child is busy. **Keep** teaches PowerWatch to leave that PID alone and excludes its group from cleanup suggestions. The lock also blocks manual Quit for that group. **Copy investigation** asks an assistant to inspect it without making changes.
+
+**Quit…** asks once before sending a normal quit request to the selected PID. Even one PID can serve several chats. Save your work first. Apps can decline and tools can restart. PowerWatch never quits workloads automatically.
 
 For Claude Code and Codex, hover over a truncated title or expand **Conversation** for message times and turn status. When several chats share a worker, the group shows one memory total. Some labels and times are unavailable in local records. Use **Settings → Processes** to hide titles or times before screen sharing. Message previews start off.
 
-By default, feedback unlocks after 30 quiet minutes. A group qualifies for review after two quiet hours if its footprint reaches 250 MiB. Adjust these thresholds in **Settings → Processes**.
+You can choose immediately. By default, a quiet episode begins after 30 minutes. A group qualifies for review after two quiet hours if its footprint reaches 250 MiB. Adjust these thresholds in **Settings → Processes**.
 
 ### Which chat is using memory?
 
@@ -110,20 +112,22 @@ Expand **CPU and memory breakdown**. Each process counts once. If a worker has o
 
 Open **Processes → MCP servers** for all groups, or click the MCP row in one group. MCP servers connect an app to tools. Some apps start a separate connection for each chat. A package manager can also stay open alongside each server. Eight launches can therefore appear as sixteen process IDs.
 
+![MCP servers with separate Keep and Quit controls for a launcher and its server, shown with sample data](docs/mcp-servers.png)
+
 **Repeated tools** highlights matching launch commands under the same parent. Projects and connections can still differ. The memory shown here is already included in the process totals. It won’t necessarily be released if you close a chat.
 
 1. Compare parent IDs and start times. Check whether several tools started together.
 2. Check whether you enabled the same tool globally and through a plugin. For occasional tools, consider enabling the server only in trusted projects that need it. Codex supports a project-level MCP configuration. If launchers account for much of the footprint, check whether the server supports running its installed executable directly.
 3. Use **Copy investigation** for a read-only handoff. Compare the totals again after a planned restart, once active work is saved.
 
-PowerWatch recognizes common local launch commands. Remote servers, custom wrappers and hidden arguments may be missing. Detection runs during scheduled checks. PowerWatch never edits client settings or stops servers.
+PowerWatch recognizes common local launch commands. Remote servers, custom wrappers and hidden arguments may be missing. Detection runs during scheduled checks. Each launcher and server has separate controls. Quitting either can disconnect clients. PowerWatch leaves client settings alone.
 
 ### How PowerWatch learns
 
 Both models run on your Mac. No AI account is required.
 
 - **How likely is this process to become active again?** Survival analysis looks at other groups that stayed quiet this long. How many got busy again in the next two hours?
-- **Would you normally want to close it?** Think of logistic regression as a scorecard. Your **Keep** and **Would close** answers teach it how much weight to give quiet time, memory, an attached terminal and child processes. For a single linked chat, timing and turn state can help too.
+- **Would you normally want to close it?** Think of logistic regression as a scorecard. Your **Keep** choices and confirmed **Quit** requests teach it how much weight to give quiet time, memory, an attached terminal and child processes. For a single linked chat, timing and turn state can help too.
 
 <table>
   <tr>
@@ -136,7 +140,7 @@ Both models run on your Mac. No AI account is required.
   </tr>
 </table>
 
-These screenshots show **Learning details** before the first rating. The bar tracks examples collected. Personalized advice appears only after the model beats simple rules on separate launches and passes a false-alarm check.
+Cancelling Quit gives a strong Keep hint. Selecting a process and moving on gives a weak hint. Background scans never cast votes. The bar tracks examples collected. Personalized advice appears only after the model beats simple rules on separate launches and passes a false-alarm check.
 
 [Read the full learning guide](docs/Learning.md) for the 100-session example, a sample scorecard and the checks behind personalized advice.
 

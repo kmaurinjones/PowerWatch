@@ -550,13 +550,13 @@ extension MonitoringTests {
         XCTAssertTrue(group.candidate)
         XCTAssertTrue(group.prompt(cleanup:false,date:now).contains("Investigate only"))
         XCTAssertTrue(group.prompt(cleanup:true,date:now).contains("independently confirmed"))
-        XCTAssertNotNil(t.label(group.id,close:true,minute:300))
-        XCTAssertNotNil(t.label(group.id,close:false,minute:300))
-        XCTAssertEqual(Learning(t.episodes).labels,1)
+        XCTAssertNotNil(t.record(.quit,for:group.root,minute:300))
+        XCTAssertNotNil(t.record(.keep,for:group.root,minute:300))
+        XCTAssertEqual(t.learning.labels,1)
         XCTAssertFalse(t.groups[0].candidate)
         XCTAssertTrue(t.groups[0].prompt(cleanup:true,date:now).contains("Investigate only"))
-        XCTAssertNotNil(t.label(group.id,close:nil,minute:300))
-        XCTAssertEqual(Learning(t.episodes).labels,0)
+        XCTAssertNil(t.record(.inspected,for:group.root,minute:300))
+        XCTAssertEqual(t.learning.keeps,1)
         t.observe([task(),task(11,parent:10,cpu:17)],minute:305,interval:5,rules:rules,record:true)
         XCTAssertEqual(t.groups[0].kind,.waiting)
         XCTAssertTrue(t.episodes[0].resumed)
@@ -610,8 +610,8 @@ extension MonitoringTests {
         for m in stride(from:60,through:180,by:5) { try scan(m) }
         let token = task().id
         XCTAssertEqual(try db.episodes().count,1)
-        try db.save(XCTUnwrap(t.label(token,close:false,minute:180)))
-        XCTAssertEqual(try db.episodes().first?.close,false)
+        try db.save(XCTUnwrap(t.record(.keep,for:task(),minute:180)))
+        XCTAssertEqual(try db.episodes(choices:true).first?.close,false)
         let points = try db.points(token,since:0)
         XCTAssertEqual(points.first?.memory,300)
         XCTAssertLessThan(points.count,25)
@@ -624,10 +624,45 @@ extension MonitoringTests {
         XCTAssertFalse(try db.points(token,since:0).contains { $0.id == 60 })
         try db.save(try XCTUnwrap(t.episodes.first))
         try db.resetLearning()
+        XCTAssertTrue(try db.episodes(choices:true).isEmpty)
         XCTAssertTrue(try db.episodes().isEmpty)
         XCTAssertFalse(try db.points(token,since:0).isEmpty)
         try db.prune(0...Int.max)
         XCTAssertTrue(try db.points(token,since:0).isEmpty)
+    }
+
+    func testSparsePIDChoices() throws {
+        let db = try HistoryStore(path:":memory:")
+        let child = task(11,parent:10)
+        var t = SessionTracker()
+        t.observe([task(),child],minute:1,interval:5,rules:SessionRules(),record:true)
+        XCTAssertTrue(t.choices.isEmpty)
+        try db.save(XCTUnwrap(t.record(.inspected,for:child,minute:2)))
+        XCTAssertNil(t.record(.inspected,for:child,minute:3))
+        XCTAssertEqual(t.learning.inspections,1)
+        try db.save(XCTUnwrap(t.record(.cancelled,for:child,minute:4)))
+        XCTAssertNil(t.record(.inspected,for:child,minute:5))
+        XCTAssertEqual(t.learning.cancellations,1)
+        XCTAssertEqual(t.learning.labels,0)
+        XCTAssertFalse(t.groups[0].kept)
+        XCTAssertEqual(try db.episodes(choices:true).map(\.choice),[.cancelled])
+        try db.save(XCTUnwrap(t.record(.keep,for:child,minute:6)))
+        XCTAssertTrue(t.groups[0].kept)
+        XCTAssertEqual(t.learning.keeps,1)
+        XCTAssertNil(t.choices[task().id])
+        try db.save(XCTUnwrap(t.record(.quit,for:child,minute:7)))
+        XCTAssertFalse(t.groups[0].kept)
+        XCTAssertEqual(t.learning.labels,1)
+        XCTAssertEqual(t.learning.keeps,0)
+        XCTAssertEqual(t.learning.count,0)
+        XCTAssertEqual(try db.episodes(choices:true).map(\.choice),[.quit])
+        XCTAssertNil(t.record(.quit,for:task(11,parent:10,start:2000),minute:7))
+        t.protect(t.groups[0])
+        XCTAssertNil(t.record(.keep,for:child,minute:8))
+        try db.prune(2...6)
+        XCTAssertEqual(try db.episodes(choices:true).count,1)
+        try db.trim(before:8)
+        XCTAssertTrue(try db.episodes(choices:true).isEmpty)
     }
 
     func testConditionalReturnRateHandlesCensoring() throws {
@@ -664,6 +699,20 @@ extension MonitoringTests {
         XCTAssertEqual(Learning(Array(data.prefix(200))).level,3)
         let medium = Learning(Array(data.prefix(500)))
         XCTAssertEqual(medium.level,4)
+        var hint = Episode(key:3000,begin:10,family:"Codex",duration:30)
+        hint.features = data[0].features
+        hint.close = false
+        hint.labelMinute = 10
+        hint.choice = .inspected
+        let weak = Learning(Array(data.prefix(500)),choices:[hint.key:hint])
+        hint.choice = .cancelled
+        let strong = Learning(Array(data.prefix(500)),choices:[hint.key:hint])
+        XCTAssertEqual(strong.labels,medium.labels)
+        XCTAssertEqual(strong.fit?.size,medium.fit?.size)
+        XCTAssertLessThan(PreferenceFit.score(try XCTUnwrap(strong.fit).weights,hint.features),
+                          PreferenceFit.score(try XCTUnwrap(weak.fit).weights,hint.features))
+        hint.labelMinute = 290
+        XCTAssertEqual(Learning(Array(data.prefix(500)),choices:[hint.key:hint]).fit?.weights,medium.fit?.weights)
         XCTAssertEqual(medium.progress,1)
         let trained = Learning(data)
         XCTAssertEqual(trained.level,5)
@@ -749,7 +798,7 @@ extension MonitoringTests {
         XCTAssertEqual(g.chatLabel,chat.title)
         XCTAssertEqual(g.features.count,PreferenceFit.inputs.count)
         XCTAssertEqual(g.features.last,1)
-        let row = try XCTUnwrap(t.label(root.id,close:false,minute:90))
+        let row = try XCTUnwrap(t.record(.keep,for:root,minute:90))
         let encoded = String(decoding:try JSONEncoder().encode(row),as:UTF8.self)
         for privateText in ["Sensitive title","Sensitive reply","sensitive-key"] {
             XCTAssertFalse(encoded.contains(privateText))

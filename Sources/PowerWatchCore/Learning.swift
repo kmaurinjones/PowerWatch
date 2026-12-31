@@ -1,8 +1,13 @@
 import Foundation
 
+package enum ProcessChoice: String, Codable {
+    case inspected, cancelled, keep, quit
+}
+
 package struct Episode: Codable, Equatable {
     package let key: Int64, begin: Int, family: String, entry: Int
     package var duration: Int, end: Int, resumed = false
+    package var choice: ProcessChoice?
     package var features = [Double](), close: Bool?, labelMinute = 0
 
     package init(key: Int64, begin: Int, family: String, duration: Int) {
@@ -27,7 +32,7 @@ package struct PreferenceFit {
         1 / (1 + exp(-zip(weights, values).reduce(0.0) { $0 + $1.0 * $1.1 }))
     }
 
-    init?(_ labels: [Episode]) {
+    init?(_ labels: [Episode], hints: [Episode]) {
         guard labels.count >= 50 else { return nil }
         // Reserve newer decisions and keep every launch in only one partition.
         let cutoff = labels[labels.count * 3 / 4].labelMinute
@@ -36,12 +41,17 @@ package struct PreferenceFit {
         let train = labels.filter { $0.labelMinute < cutoff && !held.contains($0.key) }
         let positives = train.filter { $0.close == true }.count
         guard positives >= 8 && train.count - positives >= 8 else { return nil }
+        let prior = hints.filter { $0.labelMinute < cutoff && !held.contains($0.key) }
+        let weak = prior.filter { $0.choice == .inspected }.count
+        let weakWeight = min(0.1, Double(train.count) * 0.1 / Double(max(1,weak)))
+        let examples = train.map { ($0,1.0) } + prior.map { ($0, $0.choice == .cancelled ? 0.8 : weakWeight) }
+        let total = examples.reduce(0.0) { $0 + $1.1 }
         var w = Array(repeating: 0.0, count: Self.inputs.count)
         for _ in 0..<120 {
             var gradient = w.map { -0.02 * $0 }
             gradient[0] = 0
-            for row in train {
-                let delta = ((row.close == true ? 1.0 : 0.0) - Self.score(w,row.features)) / Double(train.count)
+            for (row,weight) in examples {
+                let delta = ((row.close == true ? 1.0 : 0.0) - Self.score(w,row.features)) * weight / total
                 for i in row.features.indices { gradient[i] += delta * row.features[i] }
             }
             for i in w.indices { w[i] += 0.45 * gradient[i] }
@@ -62,7 +72,7 @@ package struct PreferenceFit {
 }
 
 package struct Learning {
-    package let count: Int, labels: Int, keeps: Int
+    package let count: Int, labels: Int, keeps: Int, cancellations: Int, inspections: Int
     package let fit: PreferenceFit?
     package var families = [String:PreferenceFit]()
     package var ready: Bool { count >= 500 && labels >= 100 && fit?.passes == true }
@@ -75,22 +85,21 @@ package struct Learning {
     package var title: String {
         ["Observing","Recognizing patterns","Learning your habits","Personalized","Fine-tuned"][level-1]
     }
-    package init(_ episodes: [Episode]) {
+    package init(_ episodes: [Episode], choices: [Int64:Episode] = [:]) {
         count = episodes.count
-        let decisions = episodes.filter { $0.close != nil && [5,PreferenceFit.inputs.count].contains($0.features.count) }.sorted { $0.labelMinute < $1.labelMinute }
+        let hints = choices.values.filter { $0.choice == .inspected || $0.choice == .cancelled }
+        cancellations = hints.filter { $0.choice == .cancelled }.count
+        inspections = hints.count - cancellations
+        let explicit = choices.values.filter { $0.choice == .keep || $0.choice == .quit }
+        let decisions = (episodes + explicit).filter { $0.close != nil && [5,PreferenceFit.inputs.count].contains($0.features.count) }.sorted { $0.labelMinute < $1.labelMinute }
         labels = decisions.count
         keeps = decisions.filter { $0.close == false }.count
-        fit = count >= 200 ? PreferenceFit(decisions) : nil
+        fit = count >= 200 ? PreferenceFit(decisions,hints:hints) : nil
         if ready && count >= 2000 && labels >= 300 {
             for (family,rows) in Dictionary(grouping: decisions, by: \.family) where rows.count >= 100 {
-                if let model = PreferenceFit(rows), model.passes { families[family] = model }
+                if let model = PreferenceFit(rows,hints:hints.filter { $0.family == family }), model.passes { families[family] = model }
             }
         }
-    }
-
-    package func priority(_ group: Session) -> Double {
-        guard let fit else { return Double(group.quiet) }
-        return 1 - abs(0.5 - PreferenceFit.score(fit.weights,group.features))
     }
 
     package func advice(_ group: Session) -> String? {

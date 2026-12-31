@@ -20,7 +20,7 @@ PowerWatch follows a development tool and its child processes together. A busy c
 
 ## 2. Would you normally want to close it?
 
-Imagine a scorecard that learns from your **Keep** and **Would close** answers. Positive points lean toward Would close. Negative points lean toward Keep.
+Imagine a scorecard that learns from your **Keep** choices and confirmed **Quit** requests. Positive points lean toward Would close. Negative points lean toward Keep.
 
 | What PowerWatch sees | Example points |
 | --- | ---: |
@@ -43,19 +43,23 @@ Open **Processes** and expand the conversation row to check what PowerWatch saw.
 
 > This group has an estimated 8% chance of resuming activity in the next two hours. It also resembles groups you’ve chosen to close.
 
-You might still want to keep it. A server you need tomorrow could easily stay quiet all evening. **Neither model knows what’s safe to close. PowerWatch never stops a monitored process.**
+You might still want to keep it. A server you need tomorrow could easily stay quiet all evening. **Neither model knows what’s safe to close. Only you can confirm a quit request.**
 
 Both models run on your Mac without a language model, GPU, internet connection or subscription.
 
 ## How to give feedback
 
-Open **Processes** and select a development group. By default, feedback appears after 30 continuous quiet minutes.
+Select a process in **Processes**, or expand a specific PID in **MCP servers**. You can choose immediately.
 
-- **Keep** teaches your preference and excludes this episode from cleanup. Use **Protect** to exclude the entire launch.
-- **Would close** teaches the opposite preference. Nothing closes.
-- **Unsure** skips the example or clears your earlier answer.
+- **Keep** records your preference. PowerWatch excludes the group from cleanup suggestions while that choice is saved.
+- **Quit…** asks once. PowerWatch verifies the selected launch and asks the app to quit or sends the command-line process SIGTERM. It records Would close when it sends the request. The process can stay open. A shared worker can disconnect several chats.
+- **Cancel** leaves the process alone and gives a strong hint that you want to keep it for now. You may simply have clicked by accident, so the model gives it less weight than Keep.
+- **Move on** after selecting a process or opening an individual MCP PID to give a weak Keep hint. Seeing a list, an automatic selection or another scan adds nothing.
+- **Lock** blocks manual Quit and cleanup suggestions for that group without training the model.
 
-Changing an answer replaces it. Both choices count equally toward progress. In batch review, PowerWatch asks about the examples it’s most unsure about first.
+Each launch gets one current choice. Selecting it repeatedly adds no votes. Keep or a sent Quit request replaces a hint. Previously recorded episode answers still count.
+
+An explicit choice has weight 1. Cancel has weight 0.8. Moving on has weight at most 0.1, with all such hints together capped at a tenth of the explicit training weight. These are starting weights. Only explicit choices count toward progress and test accuracy. The model learns from hints only when they predate the test period and belong to other launches.
 
 ## When can I trust a suggestion?
 

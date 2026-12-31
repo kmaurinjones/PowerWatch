@@ -3,7 +3,7 @@ import Foundation
 // Keep only a display name and a per-run comparison key. Arguments can contain private data.
 package struct ServerCommand {
     package let name: String
-    let launcher: Bool
+    package let launcher: Bool
     let signature: Int
 
     package static func detect(_ name: String, _ command: Substring) -> Self? {

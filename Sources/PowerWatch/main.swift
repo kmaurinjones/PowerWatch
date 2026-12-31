@@ -187,6 +187,15 @@ class Controls: NSObject {
     }
     @objc func reviewStorage() { monitor.reviewingStorage = true; openWindow(1) }
     @objc func openSettings() { openWindow(1) }
+    @objc func keepProcess(_ sender: NSMenuItem) {
+        if let task = sender.representedObject as? TaskSample { monitor.feedback(task,.keep) }
+    }
+    @objc func quitProcess(_ sender: NSMenuItem) {
+        if let task = sender.representedObject as? TaskSample {
+            NSApp.activate(ignoringOtherApps:true)
+            monitor.confirmQuit(task)
+        }
+    }
     @objc func sessions() { openWindow(6) }
     @objc func dashboard() { openWindow(0) }
     @objc func diagnostics() { openWindow(2) }
@@ -208,7 +217,7 @@ let menuChart = Chart(frame: NSRect(x: 0, y: 0, width: 304, height: 143))
 let menuBlock = NSMenuItem()
 menuBlock.view = menuChart
 let sessionAction = statusMenu.addItem(withTitle:"Processes…", action:#selector(Controls.sessions), keyEquivalent:"p")
-sessionAction.toolTip = "Inspect idle time, session trees and local learning. PowerWatch never stops your work."
+sessionAction.toolTip = "Inspect idle time, session trees and local learning. Quit requires your confirmation."
 let storageAction = statusMenu.addItem(withTitle: "Review storage…", action: #selector(Controls.reviewStorage), keyEquivalent: "")
 let reportAction = statusMenu.addItem(withTitle: "View latest report…", action: #selector(Controls.diagnostics), keyEquivalent: "")
 statusMenu.addItem(withTitle: "Open PowerWatch…", action: #selector(Controls.dashboard), keyEquivalent: "o")
@@ -245,15 +254,35 @@ func menu() {
     menuChart.needsDisplay = true
     pressureItem.title = "Memory pressure · \(reading.memory)"
     let largest = reading.largest
+    func options(_ pid: String) -> NSMenu? {
+        guard let task = reading.tasks.first(where:{ String($0.pid) == pid }), task.actionable,
+              monitor.tracker.groups.contains(where:{ !$0.protected && $0.members.contains { $0.id == task.id } }) else { return nil }
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        let sent = monitor.requestedQuits.contains(task.id)
+        if monitor.rules.learning && !sent {
+            let kept = monitor.tracker.choices[task.id]?.choice == .keep
+            let keep = menu.addItem(withTitle:kept ? "Kept" : "Keep",action:#selector(Controls.keepProcess(_:)),keyEquivalent:"")
+            keep.isEnabled = !kept
+            keep.toolTip = "Record Keep for this launch and exclude the group from cleanup suggestions."
+        }
+        let quit = menu.addItem(withTitle:sent ? "Quit requested" : "Quit PID \(pid)…",action:#selector(Controls.quitProcess(_:)),keyEquivalent:"")
+        quit.isEnabled = !sent
+        quit.toolTip = "Confirm before requesting that this process quit. Its clients may disconnect."
+        for item in menu.items { item.target = actions; item.representedObject = task }
+        return menu
+    }
     for i in cpuItems.indices {
         cpuItems[i].isHidden = i >= reading.top.count
         memoryItems[i].isHidden = i >= largest.count
         if i < reading.top.count {
             let p = reading.top[i]
+            cpuItems[i].submenu = options(p.pid)
             cpuItems[i].title = "\(p.name)  ·  \(Int(p.cpu))% CPU  ·  PID \(p.pid)"
         }
         if i < largest.count {
             let p = largest[i]
+            memoryItems[i].submenu = options(p.pid)
             memoryItems[i].title = "\(p.name)  ·  \(p.mib) MiB resident  ·  PID \(p.pid)"
         }
     }
