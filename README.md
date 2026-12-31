@@ -96,7 +96,9 @@ A quiet parent process can still have busy children. In this capture, the select
 
 ![PowerWatch Processes showing an active Claude group using 2,988 MiB, with CPU and memory history and cleanup disabled](docs/processes.png)
 
-Search **Processes** by name or process ID (PID). Expand **Process tree** to see which child is busy. **Protect** keeps that launch out of cleanup suggestions. **Copy investigation** asks an assistant to inspect it without making changes. PowerWatch never closes your processes.
+Search **Processes** by chat title, process name or process ID (PID). Expand **Process tree** to see which child is busy. **Protect** keeps that launch out of cleanup suggestions. **Copy investigation** asks an assistant to inspect it without making changes. PowerWatch never closes your processes.
+
+For Claude Code and Codex, hover over a truncated title or expand **Conversation** for message times and turn status. When several chats share a worker, the group shows one memory total. Some labels and times are unavailable in local records. Use **Settings → Processes** to hide titles or times before screen sharing. Message previews start off.
 
 By default, feedback unlocks after 30 quiet minutes. A group qualifies for review after two quiet hours if its footprint reaches 250 MiB. Adjust these thresholds in **Settings → Processes**.
 
@@ -105,7 +107,7 @@ By default, feedback unlocks after 30 quiet minutes. A group qualifies for revie
 Both models run on your Mac. No AI account is required.
 
 - **How likely is this process to become active again?** Survival analysis looks at other groups that stayed quiet this long. How many got busy again in the next two hours?
-- **Would you normally want to close it?** Think of logistic regression as a scorecard. Your **Keep** and **Would close** answers teach it how much weight to give quiet time, memory, an attached terminal and child processes.
+- **Would you normally want to close it?** Think of logistic regression as a scorecard. Your **Keep** and **Would close** answers teach it how much weight to give quiet time, memory, an attached terminal and child processes. For a single linked chat, timing and turn state can help too.
 
 <table>
   <tr>
@@ -157,7 +159,7 @@ PowerWatch keeps readings in `~/Library/Application Support/PowerWatch.sqlite` f
 
 Update checks contact GitHub for the signed release feed. GitHub receives normal request metadata such as your IP address and app version. Sparkle system profiling is off. Readings, process information and reports stay out of update requests.
 
-Process arguments are inspected locally to recognize workloads. The database stores measurements, counts, alert and override state, and workload categories. It also keeps hashed launch keys, numeric tree activity and local feedback. Changes and hourly checkpoints stay detailed for seven days, followed by hourly summaries within your retention window. Pruning removes overlapping summaries and learning examples. The database excludes raw process names, command lines, PIDs, window titles, file paths and AI responses.
+Process arguments are inspected locally to recognize workloads. The database stores measurements, counts, alert and override state, and workload categories. It also keeps hashed launch keys, numeric tree activity and local feedback. Changes and hourly checkpoints stay detailed for seven days, followed by hourly summaries within your retention window. Pruning removes overlapping summaries and learning examples. PowerWatch keeps conversation titles, text and chat IDs out of its database, reports and clipboard prompts. The database excludes raw process names, command lines, PIDs, window titles, file paths and AI responses.
 
 <details>
 <summary><strong>Optional Claude Code and Codex reports</strong></summary>

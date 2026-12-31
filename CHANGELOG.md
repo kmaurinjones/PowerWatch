@@ -3,6 +3,12 @@
 
 PowerWatch follows [Semantic Versioning](https://semver.org/). Dates refer to builds. [Download the source](https://github.com/kmaurinjones/PowerWatch/archive/refs/heads/main.zip) and follow the [install guide](README.md#build-and-install).
 
+## 0.6.0 · 2026-12-31
+
+- **Find a conversation** Search Processes by Claude Code or Codex chat title. Hover for full names or expand a group for message times and status. Some workers have no matching local record.
+- **Shared workers** One group can host several chats. Memory counts once. A pending turn keeps the group out of cleanup suggestions.
+- **Local learning** For one linked chat, feedback can use recent activity, the last speaker and turn completion. Message previews start off. Change visibility in Settings → Processes.
+
 ## 0.5.1 · 2026-12-30
 
 - **How PowerWatch learns** Open Processes → Learning details for an example of how the app estimates returning activity and learns your preferences. See how it tests its guesses or open the guide on GitHub.

@@ -1,6 +1,6 @@
 # PowerWatch product requirements
 
-**Source release 0.5.1 · macOS 14 and later · MIT**
+**Source release 0.6.0 · macOS 14 and later · MIT**
 
 ## Why people need this
 
@@ -14,11 +14,13 @@ See [How PowerWatch learns](Learning.md) for the in-app guide’s examples, limi
 
 Group processes owned by the current user under the outermost recognized development ancestor. Inspect CPU, memory footprint, observed disk and network transfers, terminal attachment and child activity at the existing sampling cadence. Show other user processes in All. A launch is identified by PID and start time. Store a hash of that pair, numeric tree changes and hourly checkpoints in SQLite. Keep seven days of detail, then aggregate older points hourly within normal retention. Range pruning removes overlapping hours and episodes. Never save arguments, endpoints or private session identifiers.
 
+Show a matched Claude Code or Codex title beside the tool and PID. Check Claude records against launch time and Codex transcripts against the worker’s open files. For shared groups, show a chat count, the most recent available named conversation and one combined footprint. Never guess ownership from a working directory. Show available speaker timestamps and turn state, with short previews off by default. Keep titles, chat IDs, transcript paths and message text out of SQLite, reports and clipboard prompts. A new message interrupts quiet time. A pending turn prevents a cleanup recommendation.
+
 A quiet parent with busy children is waiting. A changed tree, unknown counters, sleep or interrupted sampling breaks continuity. A zombie already exited. Default to a 30-minute idle threshold, 120 minutes before review and 250 MiB minimum tree footprint. Remind in the menu at a combined 1,024 MiB, halved under memory pressure, up to once every four hours. OS notifications require opt-in. Never close a process. Protection excludes the current launch. Keep excludes this quiet episode. Clipboard investigation and cleanup stay separate.
 
 Count one episode per continuous idle stretch in a recognized development tree. Estimate two-hour return from conditional survival, censoring missing follow-up. Require 50 comparable episodes and sufficient follow-up. Prefer the same family, otherwise pool families. Disappearance never means a user wanted to close the session.
 
-Keep and Would close contribute one editable label per episode. Unsure contributes none. Train regularized logistic regression after 200 episodes and 50 labels, using quiet time, footprint, terminal attachment and child count. Reserve the newest quarter of decisions for evaluation, excluding their launches from training. Rank uncertain examples first during batch review. Show personalized preferences only after 500 episodes and 100 labels, at least 20 test decisions with five per choice, accuracy above both an always-keep and a two-hour rule, and a false positive rate of at most ten percent among Keep decisions. At 2,000 episodes and 300 labels, allow separate family fits with 100 labels and the same validation gates. Roll back to general rules if evidence expires. The collection bar and validation status are independent. Support disabling and resetting learning.
+Keep and Would close contribute one editable label per episode. Unsure contributes none. Train regularized logistic regression after 200 episodes and 50 labels, using quiet time, footprint, terminal attachment and child count. For groups with one linked chat, feedback can also include numeric recency, the latest observed speaker and turn completion. Preserve older examples with only the original inputs. Reserve the newest quarter of decisions for evaluation, excluding their launches from training. Rank uncertain examples first during batch review. Show personalized preferences only after 500 episodes and 100 labels, at least 20 test decisions with five per choice, accuracy above both an always-keep and a two-hour rule, and a false positive rate of at most ten percent among Keep decisions. At 2,000 episodes and 300 labels, allow separate family fits with 100 labels and the same validation gates. Roll back to general rules if evidence expires. The collection bar and validation status are independent. Support disabling and resetting learning.
 
 ## Who uses it
 

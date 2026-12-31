@@ -4,6 +4,7 @@ import CryptoKit
 package struct SessionRules: Codable, Equatable {
     package init() {}
     package var idle = 30, review = 120, minimum = 250, total = 1024, repeatHours = 4
+    package var chatLabels: Bool?, chatTimes: Bool?, chatPreviews: Bool?
     package var learning = true, reminders = true, notifications = false
 }
 
@@ -73,6 +74,12 @@ package struct Session: Identifiable {
     package var episode: Int?
     package var decision: Bool?
     package var protected = false
+    package var chats = [Conversation]()
+    package var chatLabel: String? { chats.compactMap(\.title).first }
+    package var chatTooltip: String {
+        chats.compactMap(\.title).joined(separator:"\n")
+    }
+    var chatSignals = [Double]()
     package var candidate: Bool { kind == .review && !protected && decision != false }
     package var duration: String {
         let (hours, minutes) = quiet.quotientAndRemainder(dividingBy:60)
@@ -80,7 +87,7 @@ package struct Session: Identifiable {
     }
     package var features: [Double] {
         [1, Double(min(quiet,480)) / 120, log1p(Double(memory)/250), terminal ? 1 : 0,
-         Double(min(10, members.count-1)) / 5]
+         Double(min(10, members.count-1)) / 5] + chatSignals
     }
     package var evidence: String {
         let start = Date(timeIntervalSince1970: Double(root.start)/1e6).formatted(date: .numeric, time: .standard)
@@ -126,7 +133,7 @@ package struct SessionTracker {
     }
 
     package mutating func observe(_ samples: [TaskSample], minute now: Int, interval: Int,
-                                  rules: SessionRules, record: Bool) {
+                                  rules: SessionRules, record: Bool, conversations: [Int64:[Conversation]] = [:]) {
         let elapsed = now - (minute ?? now)
         let continuous = elapsed > 0 && elapsed <= interval + (interval == 5 ? 1 : 0)
         let previous = Dictionary(uniqueKeysWithValues: groups.map { ($0.id,$0) })
@@ -157,17 +164,36 @@ package struct SessionTracker {
                 members[i].quietMinutes = quiet ? (before.quietMinutes ?? 0) + elapsed : 0
             }
             var group = Session(root: root, members: members)
+            var seenChats = Set<String>()
+            group.chats = members.flatMap { conversations[$0.id] ?? [] }
+                .filter { seenChats.insert($0.id).inserted }
+                .sorted { ($0.latest ?? .distantPast) > ($1.latest ?? .distantPast) }
+            if rules.learning, group.chats.count == 1, let chat = group.chats.first, let latest = chat.latest {
+                let age = max(0,Double(now)*60 - latest.timeIntervalSince1970)
+                group.chatSignals = [max(0,1-age/28800),chat.user == latest ? 1 : -1,chat.turn == .finished ? 1 : 0]
+            }
             group.cpu = members.reduce(0) { $0+$1.cpu }
             let old = previous[group.id]
             group.protected = members.contains { protected.contains($0.id) }
             var resumed = false
+            let chatBusy = group.chats.contains(where:\.pending)
+            let newMessage = group.chats.contains { chat in
+                guard let date = chat.latest, continuous, let prior = old?.chats.first(where: { $0.id == chat.id }) else { return false }
+                return date > (prior.latest ?? .distantPast)
+            }
             if root.state == "Z" {
                 group.kind = .zombie
                 group.reason = "Already exited. The parent has not collected the exit status."
+            } else if chatBusy || newMessage {
+                group.kind = chatBusy ? .waiting : .active
+                group.reason = chatBusy ? "A linked conversation has work or input pending. Keep this group running." :
+                    "A linked conversation received a new message since the last check."
+                resumed = continuous
             } else if !group.complete || members.contains(where: { "TZU".contains($0.state) }) {
                 group.kind = .waiting
                 group.reason = "A process is stopped, exiting, blocked or missing counters. Quiet time is unknown."
-            } else if let old, old.complete, continuous, old.members.map(\.id) == members.map(\.id) {
+            } else if let old, old.complete, continuous,
+                      !old.chats.contains(where:\.pending), Set(old.chats.map(\.id)) == seenChats, old.members.map(\.id) == members.map(\.id) {
                 group.cpu = 0
                 var reset = false, childBusy = false, rootBusy = false, net = 0, networkSeen = false
                 for (p, before) in zip(members,old.members) {

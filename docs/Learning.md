@@ -33,6 +33,12 @@ These numbers are made up to show how the clues add up. In this example, the att
 
 **Logistic regression** learns how much weight to give each clue from your answers. It combines them into a score between zero and one. Higher scores mean the group looks more like ones you’d choose to close.
 
+### What changes for AI conversations?
+
+For a group with one linked chat, your feedback can include three more clues. How recently did someone send a message? Who spoke last? Did the tool report a finished turn? If several conversations share a process, PowerWatch leaves these clues out of the score. Older feedback still counts.
+
+Open **Processes** and expand the conversation row to check what PowerWatch saw. A new message breaks quiet time. A turn reported as working or waiting for input keeps the group out of cleanup suggestions. A finished reply can still leave work waiting for you.
+
 ## Both answers together for a different session
 
 > This group has an estimated 8% chance of resuming activity in the next two hours. It also resembles groups you’ve chosen to close.
@@ -76,9 +82,12 @@ PowerWatch uses a tool family such as Node when it has at least 50 comparable ep
 - [Process grouping and quiet time](../Sources/PowerWatchCore/Sessions.swift) uses PID and launch time to distinguish two processes that reuse an ID. Memory is the estimated footprint of the tree. Shared resources can stay in use after a process exits.
 - [Return estimates and preference scoring](../Sources/PowerWatchCore/Learning.swift) contains the two calculations. The preference formula squashes a weighted sum into a score between zero and one. Training gently penalizes large weights to limit overreaction to a few examples. The formula caps quiet time at eight hours and child count at ten, and uses a logarithm so one enormous footprint does not dominate.
 - Scores at or below 0.2 suggest Keep. A score of at least 0.8 can suggest investigation only for a group that already meets the review rules. Otherwise the app can report no clear preference. The score is not the probability that closing a process is safe.
+- [Conversation matching](../Sources/PowerWatchCore/Conversations.swift) checks the process and launch time for Claude Code and open conversation files for Codex. At each scheduled check it looks for local titles and recent message times. It reads at most the last 1 MiB of a changed Claude transcript or 4 MiB of a changed Codex transcript. A dash means the time could not be verified. Titles, chat identifiers and words stay out of learning data.
 - [Local storage](../Sources/PowerWatchCore/History.swift) saves numeric changes, hashed launch identifiers, tool families and learning examples in SQLite. It does not store raw PIDs, arguments, process names, network destinations or chat text. [Tests](../Tests/PowerWatchTests/MonitoringTests.swift) cover disappearing observations, PID reuse, feedback edits and failing models.
 
 ## Your controls
+
+**Settings → Processes** lets you hide conversation titles and turn off message times and turn status. Previews are optional and can show private text on screen. Turning off both titles and times stops conversation lookups.
 
 In **Settings → Processes**, turn learning off to pause collection of new examples and hide estimates. Existing examples expire with your selected history window. **Reset learning** removes episodes and answers while keeping charts and protected launches. Pruning a date range also removes overlapping examples, so progress can go down.
 

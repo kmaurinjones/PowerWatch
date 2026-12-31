@@ -29,7 +29,7 @@ struct SessionsView: View {
             if reviewing { return g.episode != nil && g.decision == nil && !skipped.contains(g.id) }
             let included = filter == "All" || (filter == "Development" && g.developer) ||
                 (filter == "Review" && g.candidate) || (filter == "Protected" && g.protected)
-            return included && (query.isEmpty || g.members.contains {
+            return included && (query.isEmpty || g.chatTooltip.localizedCaseInsensitiveContains(query) || g.members.contains {
                 $0.name.localizedCaseInsensitiveContains(query) || String($0.pid).contains(query) ||
                 $0.family.localizedCaseInsensitiveContains(query)
             })
@@ -115,8 +115,8 @@ struct SessionsView: View {
                         ForEach(["Development","All","Review","Protected"],id:\.self) { Text($0).tag($0) }
                     }.labelsHidden().pickerStyle(.segmented)
                         .help("All shows your account’s processes. Development groups recognized tools with their descendants. Review shows large, long-idle groups. Protected groups stay out of cleanup.")
-                    TextField("Name or PID",text:$query).textFieldStyle(.roundedBorder).frame(width:180)
-                        .help("Matches any member of a group. A PID is the number macOS assigned to a process.")
+                    TextField("Chat, name or PID",text:$query).textFieldStyle(.roundedBorder).frame(width:180)
+                        .help("Search the conversation titles and processes in each group. A PID is the number macOS assigned to a process.")
                     Spacer()
                     Text("\(list.count)").foregroundStyle(.secondary).monospacedDigit()
                 }
@@ -134,23 +134,30 @@ struct SessionsView: View {
                                 Button { selected = g.id } label: {
                                     VStack(alignment:.leading,spacing:5) {
                                         HStack {
-                                            Text(g.root.name).fontWeight(.semibold).lineLimit(1)
-                                            Spacer()
-                                            Text(g.complete ? "\(g.memory) MiB" : "Partial").monospacedDigit()
+                                            Text(g.root.name).fontWeight(.semibold).lineLimit(1).layoutPriority(1)
+                                            if let title = g.chatLabel {
+                                                Text(verbatim:title).font(.callout).foregroundStyle(.secondary)
+                                                    .lineLimit(1).truncationMode(.tail)
+                                            }
+                                            Spacer(minLength:4)
+                                            Text(g.complete ? "\(g.memory) MiB" : "Partial").monospacedDigit().fixedSize()
                                         }
                                         HStack(spacing:5) {
                                             Circle().fill(g.kind.tint).frame(width:7,height:7)
                                             Text(g.kind.rawValue).lineLimit(1)
+                                            if g.chats.count > 1 {
+                                                Text("· \(g.chats.count) chats").fixedSize()
+                                            }
                                             Spacer()
                                             Text("#\(String(g.root.pid))")
                                         }.font(.caption).foregroundStyle(.secondary)
                                     }.padding(10).contentShape(Rectangle())
                                 }.buttonStyle(.plain)
                                     .background(group?.id == g.id ? Color.accentColor.opacity(0.15) : .clear,in:RoundedRectangle(cornerRadius:8))
-                                    .help("\(g.reason) \(g.members.count) processes. Footprint is an estimate, not guaranteed savings.")
+                                    .help((g.chatTooltip.isEmpty ? "" : g.chatTooltip + "\n\n") + "\(g.reason) \(g.members.count) processes. Footprint is an estimate, not guaranteed savings.")
                             }
                         }
-                    }.frame(width:229)
+                    }.frame(width:248)
                     Divider()
                     if let group, let date = model.reviewedAt {
                         SessionDetail(model:model,group:group,stamp:date,reviewing:reviewing) { choice in
@@ -179,6 +186,7 @@ private struct SessionDetail: View {
     let reviewing: Bool
     let feedback: (Bool?) -> Void
     @State private var expanded = false
+    @State private var showChats = false
     @State private var copied = ""
     @State private var span = 60
     @State private var points = [HistoryStore.Point]()
@@ -189,14 +197,20 @@ private struct SessionDetail: View {
         ScrollView {
             VStack(alignment:.leading,spacing:11) {
                 HStack {
-                    Text(group.root.name).font(.title3.bold()).lineLimit(1)
-                    Text("PID \(String(group.root.pid))").foregroundStyle(.secondary)
+                    Text(group.root.name).font(.title3.bold()).lineLimit(1).layoutPriority(1)
+                    Text("PID \(String(group.root.pid))").fixedSize().foregroundStyle(.secondary)
                         .help("macOS can reuse an ID. PowerWatch also checks the launch time on every scan.")
-                    Spacer()
+                    if let name = group.chatLabel {
+                        Text(verbatim:name).lineLimit(1).truncationMode(.tail)
+                            .foregroundStyle(.secondary).layoutPriority(-1)
+                            .help(group.chatTooltip)
+                    }
+                    Spacer(minLength:0)
                     Button(group.protected ? "Unprotect" : "Protect", systemImage:group.protected ? "lock.open" : "lock") { model.protect(group) }
                         .disabled(!group.root.valid)
                         .help("Exclude this launch and its tree from review and cleanup until you unprotect it or it exits. Monitoring continues.")
                 }
+                if !group.chats.isEmpty { conversations }
                 HStack {
                     Text(group.kind.rawValue).foregroundStyle(group.kind.tint).bold()
                     if group.quiet > 0 { Text("·  \(group.duration) quiet") }
@@ -230,11 +244,61 @@ private struct SessionDetail: View {
         }
     }
 
+    private var conversations: some View {
+        let count = group.chats.count
+        let label = count == 1 ? "Conversation" : "\(count) conversations · Shared footprint"
+        return DisclosureGroup(isExpanded:$showChats) {
+            VStack(alignment:.leading,spacing:8) {
+                if count > 1 {
+                    Text("CPU and memory belong to this group. The title above uses the most recent available message time among named chats.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+                ForEach(group.chats) { chat in
+                    Divider()
+                    HStack {
+                        Text(verbatim:chat.title ?? (model.rules.chatLabels == false ? "Title hidden" : "Title unavailable"))
+                            .fontWeight(.medium).fixedSize(horizontal:false,vertical:true)
+                        Spacer()
+                        Text("PID \(String(chat.pid))").font(.caption).foregroundStyle(.secondary)
+                            .help("This process has a matching session record or an open conversation file. One process can host multiple chats.")
+                    }
+                    if model.rules.chatTimes != false {
+                        Text(chat.turn.rawValue).font(.callout).foregroundStyle(chat.pending ? Color.blue : .secondary)
+                            .help("Last reported turn state. A finished response does not mean the project is done.")
+                        HStack {
+                            Text("You  " + time(chat.user))
+                            Spacer()
+                            Text("AI  " + time(chat.assistant))
+                        }.font(.callout).monospacedDigit()
+                            .help("Last local prompt and assistant text we could identify. Tool events are skipped. A dash means no reliable timestamp was found in recent records.")
+                        if model.rules.chatPreviews == true {
+                            if let user = chat.userPreview { Text(verbatim:"You · " + user).font(.callout) }
+                            if let ai = chat.assistantPreview { Text(verbatim:"AI · " + ai).font(.callout) }
+                        }
+                    }
+                }
+            }.padding(.vertical,5)
+        } label: {
+            HStack {
+                Text(label).fontWeight(.medium)
+                if count == 1, let chat = group.chats.first, model.rules.chatTimes != false {
+                    Text(chat.turn.rawValue).foregroundStyle(.secondary)
+                    Spacer()
+                    if let latest = chat.latest { Text(time(latest)).foregroundStyle(.secondary) }
+                }
+            }.font(.callout)
+        }.help("Expand for the full titles and available message times. Each open conversation appears once. Some workers have no identifiable chat.")
+    }
+
+    private func time(_ date: Date?) -> String {
+        date?.formatted(date:.abbreviated,time:.shortened) ?? "—"
+    }
+
     private var decisions: some View {
         VStack(alignment:.leading,spacing:7) {
             if let advice = model.learning.advice(group) {
                 Text(advice).font(.callout.bold())
-                    .help("Logistic regression combines quiet time, memory, terminal attachment and child count to estimate your preference. Only your feedback teaches it. A suggestion never authorizes closing work.")
+                    .help("Logistic regression uses resource patterns and available conversation activity to estimate your preference. Only your feedback teaches it. A suggestion never authorizes closing work.")
             }
             if let estimate = Learning.returnRate(model.tracker.episodes,group:group) {
                 Text("History  ·  \(estimate.rate.formatted(.percent.precision(.fractionLength(0)))) estimated to resume within 2h (\(estimate.count) \(estimate.family ? group.family : "pooled") episodes).")
@@ -354,6 +418,18 @@ struct SessionSettings: View {
     @State private var details = false
     @State private var reset = false
     var body: some View {
+        Section("AI conversations") {
+            Toggle("Show chat titles",isOn:Binding(get:{ model.rules.chatLabels != false },set:{ model.rules.chatLabels = $0 }))
+                .help("Match live Claude Code sessions and Codex conversation files to processes. Titles stay in memory and can be visible during screen sharing.")
+            Toggle("Show turn status and message times",isOn:Binding(get:{ model.rules.chatTimes != false },set:{ model.rules.chatTimes = $0 }))
+                .help("Read recent local records. New messages interrupt quiet time. Pending turns stay out of review. If learning is on, single-chat feedback can include numeric activity clues.")
+            if model.rules.chatTimes != false {
+                Toggle("Show short message previews",isOn:Binding(get:{ model.rules.chatPreviews == true },set:{ model.rules.chatPreviews = $0 }))
+                    .help("Off by default. Expanded chats can show up to 160 characters per speaker, including private text. Avoid enabling this while sharing your screen.")
+            }
+            Text("Titles and snippets stay on this Mac, outside history, reports and copied prompts. Shared workers show one memory total. Changing these options restarts observation at the next check.")
+                .foregroundStyle(.secondary)
+        }
         Section("Quiet time") {
             Stepper("Consider idle after \(model.rules.idle) min",value:$model.rules.idle,in:5...min(120,model.rules.review),step:5)
                 .help("Starts an idle episode for recognized development trees. Changing this clears the current timer. Saved examples stay on this Mac.")
@@ -436,9 +512,9 @@ private struct LearningDetails: View {
         Divider()
         Text("Would you usually keep it?").font(.headline)
             .help("This learns your preferences from explicit answers. Returning activity and your decision to keep something are different questions.")
-        Text("Your “Keep” and “Would close” answers teach PowerWatch to weigh quiet time, memory, whether a terminal is attached and how many child processes the group has. If you often keep sessions with a terminal, that clue may shift its guess toward Keep.")
+        Text("Your “Keep” and “Would close” answers teach PowerWatch to weigh quiet time, memory, whether a terminal is attached and how many child processes the group has. For one linked conversation it can also weigh recent activity, the last speaker and whether the turn finished. It never learns from the words.")
         Text("Method · Logistic regression").foregroundStyle(.secondary)
-            .help("Logistic regression combines four clues into a score from zero to one. A high score means the session resembles ones you’d close. It cannot measure the risk of closing it.")
+            .help("Logistic regression combines your feedback and measured clues into a score from zero to one. A high score means the session resembles ones you’d close. It cannot measure the risk of closing it.")
         Text("Neither model sees unsaved work or knows what’s safe to close. PowerWatch never closes your processes.").fontWeight(.medium)
     }
 
@@ -459,8 +535,8 @@ private struct LearningDetails: View {
         if let fit = m.fit {
             Text("Correct \(fit.correct)/\(fit.size)   ·   Best rule \(fit.baseline)/\(fit.size)   ·   False alarms \(fit.falsePositives)/\(fit.keeps) Keep")
                 .help("Correct shows how often the model matched you. Best rule shows how often the better simple rule matched you. A false alarm means the model guessed Would close when you chose Keep.")
-            let names = ["Quiet time","Footprint","Terminal attached","Child count"]
-            let factors = fit.weights.dropFirst().enumerated().sorted { abs($0.element) > abs($1.element) }
+            let names = Array(PreferenceFit.inputs.dropFirst())
+            let factors = fit.weights.dropFirst().enumerated().filter { abs($0.element) > 0.0001 }.sorted { abs($0.element) > abs($1.element) }
             Text("Learned patterns   ·   " + factors.prefix(2).map { names[$0.offset] + ($0.element > 0 ? " → review" : " → keep") }.joined(separator:"   ·   "))
                 .help("The arrows show how these inputs shift the model’s guess, with the others held constant. They cannot tell you why you made a choice.")
             if !m.families.isEmpty { Text("Family models   ·   " + m.families.keys.sorted().joined(separator:", ")) }
